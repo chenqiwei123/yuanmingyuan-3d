@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { classifyScene } from './buildings.js';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -50,16 +51,46 @@ function patch(cx, cz, w, d, color) {
   m.position.set(cx, 0.02, cz);
   scene.add(m);
 }
-patch(-35, -15, 120, 110, 0x55704a);   // 圆明园
-patch(55, -25, 85, 95, 0x6b6a4a);      // 长春园
-patch(20, 58, 95, 72, 0x6b5a44);       // 绮春园
+patch(-35, -15, 120, 110, 0x55704a);
+patch(55, -25, 85, 95, 0x6b6a4a);
+patch(20, 58, 95, 72, 0x6b5a44);
 
-/* ---------- 点位 ---------- */
+/* ---------- 点位低模建筑 ---------- */
 const pickTargets = [];
 const byGarden = { '圆明园': [], '长春园': [], '绮春园': [] };
 
 function toWorld(x, y) {
   return { X: (x - 535) * 0.28, Z: (y - 415) * 0.28 };
+}
+
+const matStone = new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 });
+const matWall = new THREE.MeshStandardMaterial({ color: 0xe9e2d0, roughness: 0.95 });
+const matRoofG = new THREE.MeshStandardMaterial({ color: 0x495257, roughness: 0.75 });
+const matRoofGr = new THREE.MeshStandardMaterial({ color: 0x3f6b5d, roughness: 0.7 });
+const matWest = new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.85 });
+
+/* 简化体块：台基 + 墙身 + 屋顶轮廓 */
+function makeBlock(spec) {
+  const g = new THREE.Group();
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.5, 3.6), matStone);
+  plat.position.y = 0.25;
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.9, 2.8), matWall);
+  wall.position.y = 1.45;
+  const roofMat = spec.type === 'temple' ? matRoofGr : matRoofG;
+  let roof;
+  if (spec.type === 'western') {
+    roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 3.2), matWest);
+  } else if (spec.type === 'pavilion') {
+    roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.6, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+  } else {
+    roof = new THREE.Mesh(new THREE.ConeGeometry(2.7, 1.5, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+  }
+  roof.position.y = 2.9;
+  g.add(plat, wall, roof);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
 }
 
 function makeLabel(name) {
@@ -85,21 +116,17 @@ function makeLabel(name) {
 
 window.SCENES.scenes.forEach((s) => {
   const { X, Z } = toWorld(s.x, s.y);
-  const done = s.status === 'done';
-  const dot = new THREE.Mesh(
-    new THREE.CircleGeometry(done ? 1.7 : 1.0, 20),
-    new THREE.MeshBasicMaterial({ color: done ? 0xc9a35c : 0x6b6350 })
-  );
-  dot.rotation.x = -Math.PI / 2;
-  dot.position.set(X, 0.06, Z);
-  dot.userData.sceneId = s.id;
-  scene.add(dot);
-  pickTargets.push(dot);
-  byGarden[s.garden].push(dot);
+  const spec = classifyScene(s);
+  const block = makeBlock(spec);
+  block.position.set(X, 0, Z);
+  block.userData.sceneId = s.id;
+  scene.add(block);
+  pickTargets.push(block);
+  byGarden[s.garden].push(block);
 
-  if (done) {
+  if (s.status === 'done') {
     const label = makeLabel(s.name);
-    label.position.set(X, 4.5, Z);
+    label.position.set(X, 5.5, Z);
     scene.add(label);
   }
 });
@@ -110,11 +137,15 @@ const pointer = new THREE.Vector2();
 function pick(e) {
   pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   ray.setFromCamera(pointer, camera);
-  return ray.intersectObjects(pickTargets, false);
+  return ray.intersectObjects(pickTargets, true);
 }
 renderer.domElement.addEventListener('click', (e) => {
   const hits = pick(e);
-  if (hits.length) YMY.openPanel(YMY.byId(hits[0].object.userData.sceneId));
+  if (hits.length) {
+    let obj = hits[0].object;
+    while (obj && !obj.userData.sceneId) obj = obj.parent;
+    if (obj) window.YMY.openPanel(window.YMY.byId(obj.userData.sceneId));
+  }
 });
 renderer.domElement.addEventListener('pointermove', (e) => {
   renderer.domElement.style.cursor = pick(e).length ? 'pointer' : 'grab';

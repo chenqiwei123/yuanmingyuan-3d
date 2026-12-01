@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全园漫游 · 77 景建筑复原 | 圆明园数字复原</title>
+  <link rel="icon" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>全园漫游 · 77 景建筑复原</h1>
+      <div class="sub">圆明园 · 长春园 · 绮春园；程序化形制示意，考据依据见各景信息卡</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
+    <button class="btn" id="btn-mode">○ 环绕观察</button>
+    <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
+    <button class="btn" onclick="location.href='tour.html'">西洋楼精细页</button>
+    <button class="btn" onclick="location.href='index.html'">返回首页</button>
+  </div>
+
+  <div class="presetbar">
+    <span class="preset-label">机位：</span>
+    <button class="btn small" data-preset="0">前朝正殿</button>
+    <button class="btn small" data-preset="1">九洲清晏</button>
+    <button class="btn small" data-preset="2">后湖楼榭</button>
+    <button class="btn small" data-preset="3">西部寺院</button>
+    <button class="btn small" data-preset="4">高位全园</button>
+    <button class="btn small" id="btn-cinema">隐藏界面</button>
+  </div>
+
+  <div class="walk-hint" id="walk-hint" style="display:none">WASD / 方向键移动 · 按住鼠标拖拽转视角 · Shift 加速 · 点击金色标记查看知识</div>
+  <div class="hintbar">环绕：左键拖拽 · 滚轮缩放 · 右键平移；行走：WASD 移动 · 拖拽转视角；点击标记查看景点考据</div>
+  <div class="legend">
+    <div class="row"><span class="dot cur"></span>真实 glb 模型（海晏堂 / 谐奇趣）</div>
+    <div class="row"><span class="dot done"></span>程序化形制复原景</div>
+    <div class="row"><span class="dot todo"></span>C 级文字档案示意景</div>
+  </div>
+
+  <script src="assets/data/scenes-data.js"></script>
+  <script src="js/common.js"></script>
+  <script type="module" src="js/garden.js"></script>
+</body>
+</html>
