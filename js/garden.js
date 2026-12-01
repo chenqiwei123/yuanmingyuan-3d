@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock } from './buildings.js';
+import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=4';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -35,7 +35,7 @@ controls.minDistance = 6;
 controls.maxDistance = 220;
 
 /* ---------- 光照 ---------- */
-const hemi = new THREE.HemisphereLight(0xd8e2ea, 0x5a5140, 0.85);
+const hemi = new THREE.HemisphereLight(0xd8e2ea, 0x5a5140, 0.95);
 scene.add(hemi);
 
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.5);
@@ -118,6 +118,7 @@ loadModel('xieqiqu', 'assets/models/xieqiqu.glb');
 /* ---------- 其余景点：程序化建筑 ---------- */
 const hotTargets = [];
 const labels = [];
+const labelMeta = [];
 const spotPos = {};
 
 function makeLabelSprite(name) {
@@ -157,6 +158,7 @@ SCENES.forEach((s) => {
   label.position.set(X, 7, Z);
   scene.add(label);
   labels.push(label);
+  labelMeta.push({ sprite: label, X, Z });
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(3.0, 12, 12),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -340,13 +342,20 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
   mixers.forEach((m) => m.update(dt));
   if (walk.active) updateWalk(dt); else controls.update();
+  // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
+  if (!walk.active) {
+    labelMeta.forEach(({ sprite, X, Z }) => {
+      const d = Math.hypot(camera.position.x - X, camera.position.z - Z);
+      sprite.visible = d > 16;
+    });
+  }
   renderer.render(scene, camera);
 }
 animate();

@@ -2,35 +2,52 @@ import * as THREE from 'three';
 
 /* ============================================================================
  * 程序化中式建筑构件库（考据级形制示意，非考古测绘）
- * 形制依据《圆明园四十景图咏》图咏、样式雷图档与公开景区概述；
- * 只还原开间、台基、屋身、屋顶轮廓与院落关系，不刻画匾额彩画斗拱等细节。
+ * 形制依据《圆明园四十景图咏》图咏、《西洋楼二十景》铜版画、样式雷图档
+ * 与公开景区概述；只还原开间、台基、屋身、屋顶轮廓与院落关系，
+ * 不刻画匾额、彩画、斗拱、内檐装修等细部。
  * ========================================================================== */
 
 /* ---------- 共享材质（缓存复用，控制 draw call 与内存） ---------- */
 export const M = {
   stone:  new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 }),   // 汉白玉台基
-  wall:   new THREE.MeshStandardMaterial({ color: 0xe9e2d0, roughness: 0.95 }),   // 白粉墙
-  brick:  new THREE.MeshStandardMaterial({ color: 0x8b8172, roughness: 0.95 }),  // 青砖墙
+  wall:   new THREE.MeshStandardMaterial({ color: 0xeee7d6, roughness: 0.95 }),   // 白粉墙
+  brick:  new THREE.MeshStandardMaterial({ color: 0x7d7263, roughness: 0.95 }),  // 青砖墙
   wood:   new THREE.MeshStandardMaterial({ color: 0x7a3b2e, roughness: 0.8 }),    // 朱红木柱
-  woodDk: new THREE.MeshStandardMaterial({ color: 0x453226, roughness: 0.85 }),   // 深棕梁架门窗
+  woodDk: new THREE.MeshStandardMaterial({ color: 0x5a3a2c, roughness: 0.85 }),   // 深棕梁架门窗
   door:   new THREE.MeshStandardMaterial({ color: 0x2c2019, roughness: 0.8 }),
   roofG:  new THREE.MeshStandardMaterial({ color: 0x495257, roughness: 0.75 }),  // 灰瓦
   roofGr: new THREE.MeshStandardMaterial({ color: 0x3f6b5d, roughness: 0.7 }),   // 绿琉璃
   roofY:  new THREE.MeshStandardMaterial({ color: 0xb0823a, roughness: 0.7 }),  // 黄琉璃
+  roofB:  new THREE.MeshStandardMaterial({ color: 0x3a5f7d, roughness: 0.7 }),  // 蓝瓦
+  roofBr: new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.75 }), // 棕红二色瓦
   rock:   new THREE.MeshStandardMaterial({ color: 0x7d7466, roughness: 1 }),
   trunk:  new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }),
   pine:   new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.95 }),
   willow: new THREE.MeshStandardMaterial({ color: 0x4a7a4a, roughness: 0.95 }),
   plane:  new THREE.MeshStandardMaterial({ color: 0x5d8a4e, roughness: 0.95 }),
-  western:new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.85 })
+  western:new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.85 }),
+  fence:  new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 1 })
 };
 
 // 屋顶双面渲染，避免檐下仰视与山面发黑
-[M.roofG, M.roofGr, M.roofY].forEach((m) => { m.side = THREE.DoubleSide; });
+[M.roofG, M.roofGr, M.roofY, M.roofB, M.roofBr].forEach((m) => { m.side = THREE.DoubleSide; });
 
 function shadowify(g) {
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
+}
+
+function box(w, h, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  if (parent) parent.add(m);
+  return m;
+}
+function cyl(r1, r2, h, mat, x, y, z, parent, seg = 8) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat);
+  m.position.set(x, y, z);
+  if (parent) parent.add(m);
+  return m;
 }
 
 /* ---------- 四坡 / 歇山式屋顶几何（底面矩形 + 顶部一条正脊） ---------- */
@@ -66,12 +83,14 @@ function pyramidRoofGeo(w, d, h) {
   return geo;
 }
 
-/* ---------- 单体殿身：台基 + 墙体 + 前檐柱列 + 门窗 + 屋顶 ---------- */
+/* ============================================================================
+ * 单体殿身：台基 + 墙体 + 前檐柱列 + 格扇门窗 + 屋顶（可重檐）
+ * ========================================================================== */
 export function createHall(opts = {}) {
   const {
     bays = 5, depth = 5, wallH = 3.1, roofH = 2.2,
     roofMat = M.roofG, wallMat = M.wall, scale = 1,
-    roofType = 'hip', columns = true
+    roofType = 'hip', columns = true, doubleEave = false, plinth = true
   } = opts;
 
   const g = new THREE.Group();
@@ -79,45 +98,43 @@ export function createHall(opts = {}) {
   const d = depth;
 
   // 台基
-  const plat = new THREE.Mesh(new THREE.BoxGeometry(w + 1.2, 0.8, d + 1.2), M.stone);
-  plat.position.y = 0.4;
-  g.add(plat);
-  // 正面台阶
-  const step1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.28, 1.1), M.stone);
-  step1.position.set(0, 0.14, d / 2 + 0.9);
-  const step2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.28, 0.8), M.stone);
-  step2.position.set(0, 0.42, d / 2 + 0.55);
-  g.add(step1, step2);
+  if (plinth) {
+    box(w + 1.2, 0.8, d + 1.2, M.stone, 0, 0.4, 0, g);
+    // 正面台阶
+    box(3.2, 0.28, 1.1, M.stone, 0, 0.14, d / 2 + 0.9, g);
+    box(2.4, 0.28, 0.8, M.stone, 0, 0.42, d / 2 + 0.55, g);
+  }
 
   // 殿身墙
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d - 1.2), wallMat);
-  wall.position.y = 0.8 + wallH / 2;
-  g.add(wall);
+  box(w, wallH, d - 1.2, wallMat, 0, 0.8 + wallH / 2, 0, g);
 
   // 前檐柱列
   if (columns) {
     const n = bays + 1;
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + (w / (n - 1)) * i;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, wallH, 8), M.wood);
-      col.position.set(x, 0.8 + wallH / 2, d / 2 - 0.5);
-      g.add(col);
+      cyl(0.16, 0.18, wallH, M.wood, x, 0.8 + wallH / 2, d / 2 - 0.5, g);
     }
   }
 
-  // 中央明间门板 + 两侧隔扇（不横贯全墙，保留白粉墙面）
-  const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.24, wallH * 0.66, 0.12), M.woodDk);
-  door.position.set(0, 0.8 + wallH * 0.4, (d - 1.2) / 2 + 0.02);
-  g.add(door);
+  // 中央明间门板 + 两侧隔扇槛窗（不横贯全墙，保留白粉墙面）
+  box(w * 0.24, wallH * 0.66, 0.12, M.woodDk, 0, 0.8 + wallH * 0.4, (d - 1.2) / 2 + 0.02, g);
   [-1, 1].forEach((s) => {
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.2, wallH * 0.5, 0.1), M.wood);
-    panel.position.set(s * w * 0.28, 0.8 + wallH * 0.38, (d - 1.2) / 2 + 0.02);
-    g.add(panel);
+    box(w * 0.2, wallH * 0.5, 0.1, M.wood, s * w * 0.28, 0.8 + wallH * 0.38, (d - 1.2) / 2 + 0.02, g);
+  });
+  // 山面（左右墙）补槛窗暗示
+  [-1, 1].forEach((s) => {
+    box(0.1, wallH * 0.45, d * 0.3, M.wood, s * (w / 2 - 0.02), 0.8 + wallH * 0.4, 0, g);
   });
   // 檐口浅色板
-  const eave = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.16, d + 0.5), M.stone);
-  eave.position.y = 0.8 + wallH - 0.05;
-  g.add(eave);
+  box(w + 0.5, 0.16, d + 0.5, M.stone, 0, 0.8 + wallH - 0.05, 0, g);
+
+  // 重檐：墙身中部一圈披檐
+  if (doubleEave) {
+    const lowerEave = new THREE.Mesh(hipRoofGeo(w + 1.6, d + 1.6, 0.9, w * 0.5), roofMat);
+    lowerEave.position.y = 0.8 + wallH * 0.62;
+    g.add(lowerEave);
+  }
 
   // 屋顶
   let roof;
@@ -128,92 +145,180 @@ export function createHall(opts = {}) {
   }
   roof.position.y = 0.8 + wallH;
   g.add(roof);
-  // 正脊（四坡顶）
+
+  // 正脊 + 两端正吻（四坡顶）
   if (roofType === 'hip') {
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.18, 0.22), roofMat);
-    ridge.position.y = 0.8 + wallH + roofH;
-    g.add(ridge);
+    box(w * 0.5, 0.18, 0.22, roofMat, 0, 0.8 + wallH + roofH, 0, g);
+    [-1, 1].forEach((s) => box(0.18, 0.34, 0.26, roofMat, s * w * 0.25, 0.8 + wallH + roofH + 0.1, 0, g));
   }
 
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 两层楼阁 ---------- */
-export function createPavilion(opts = {}) {
-  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall } = opts;
+/* ---------- 附属构件 ---------- */
+
+/* 一段院墙 */
+function makeWall(len, h = 2.2, mat = M.brick) {
   const g = new THREE.Group();
-  const lower = createHall({ bays, wallH: 3.0, roofH: 1.6, roofMat, wallMat, columns: true });
-  g.add(lower);
-  const upper = createHall({ bays: bays - 1, depth: 4, wallH: 2.6, roofH: 2.0, roofMat, wallMat, columns: true });
-  upper.position.y = 4.4;
-  g.add(upper);
+  box(len, h, 0.4, mat, 0, h / 2, 0, g);
+  const cap = new THREE.Mesh(hipRoofGeo(len + 0.4, 1.0, 0.5, len * 0.8), M.roofG);
+  cap.position.y = h;
+  g.add(cap);
+  return shadowify(g);
+}
+
+/* 游廊（柱列 + 扁顶） */
+function makeCorridor(len, mat = M.woodDk) {
+  const g = new THREE.Group();
+  box(0.8, 2.0, len, mat, 0, 1.0, 0, g);
+  const roof = new THREE.Mesh(hipRoofGeo(1.5, len + 0.6, 0.7, len * 0.8), M.roofG);
+  roof.position.y = 2.0;
+  g.add(roof);
+  return shadowify(g);
+}
+
+/* 垂花门 / 宫门 */
+function makeGate(scale = 1) {
+  const g = new THREE.Group();
+  const body = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.5, columns: true });
+  g.add(body);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 院落：主殿 + 东西配殿 + 两侧游廊 + 院墙 ---------- */
-export function createCourtyard(spec) {
+/* 石桥（带栏板） */
+function makeBridge(len, scale = 1) {
   const g = new THREE.Group();
-  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, waterside = false } = spec;
+  box(2.2, 0.3, len, M.stone, 0, 0.15, 0, g);
+  [-1, 1].forEach((s) => {
+    box(0.16, 0.7, len, M.stone, s * 1.0, 0.6, 0, g);
+    for (let i = 0; i <= 4; i++) {
+      box(0.2, 0.9, 0.2, M.stone, s * 1.0, 0.55, -len / 2 + (len / 4) * i, g);
+    }
+  });
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
 
-  const main = createHall({ bays, roofMat, wallMat });
+/* 华表（祖庙标识） */
+function makeHuabiao(scale = 1) {
+  const g = new THREE.Group();
+  cyl(0.16, 0.2, 3.2, M.stone, 0, 1.6, 0, g);
+  box(0.9, 0.25, 0.9, M.stone, 0, 3.3, 0, g);
+  cyl(0.12, 0.16, 0.5, M.stone, 0, 3.7, 0, g);
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 简化塔幢（寺观标识） */
+function makePagoda(scale = 1) {
+  const g = new THREE.Group();
+  cyl(0.5, 0.6, 2.4, M.brick, 0, 1.2, 0, g);
+  const cap = new THREE.Mesh(pyramidRoofGeo(1.6, 1.6, 1.0), M.roofGr);
+  cap.position.y = 2.4;
+  g.add(cap);
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 牌坊（跨路三间） */
+function makePaifang(scale = 1) {
+  const g = new THREE.Group();
+  [-2.4, 0, 2.4].forEach((x) => cyl(0.18, 0.2, 3.0, M.stone, x, 1.5, 0, g));
+  box(5.6, 0.4, 0.4, M.stone, 0, 2.6, 0, g);
+  const roof = new THREE.Mesh(hipRoofGeo(6.0, 1.2, 0.7, 4.5), M.roofY);
+  roof.position.y = 3.0;
+  g.add(roof);
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* ============================================================================
+ * 组合形制生成器
+ * ========================================================================== */
+
+/* 标准院落：宫门 + 正殿 + 后殿 + 东西配殿 + 游廊 + 院墙 */
+export function createCourtyard(spec = {}) {
+  const g = new THREE.Group();
+  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, doubleEave = false } = spec;
+
+  const main = createHall({ bays, roofMat, wallMat, doubleEave });
   main.position.set(0, 0, -2);
   g.add(main);
 
-  // 东西配殿
+  // 后殿（小）
+  const rear = createHall({ bays: bays - 1, depth: 4, wallH: 2.6, roofH: 1.5, roofMat, wallMat, columns: false });
+  rear.position.set(0, 0, -6.5);
+  g.add(rear);
+
+  // 东西配殿（朝内）
   const sideL = createHall({ bays: 3, depth: 4, wallH: 2.6, roofH: 1.6, roofMat, wallMat, columns: false });
   sideL.rotation.y = Math.PI / 2;
-  sideL.position.set(-(bays * 1.7) / 2 - 2.4, 0, 0);
+  sideL.position.set(-(bays * 1.7) / 2 - 2.4, 0, -1);
   const sideR = sideL.clone();
   sideR.position.x = (bays * 1.7) / 2 + 2.4;
   g.add(sideL, sideR);
 
-  // 游廊（细长条）
-  const corrMat = M.woodDk;
+  // 前宫门
+  const gate = makeGate(0.9);
+  gate.position.set(0, 0, 4.6);
+  g.add(gate);
+
+  // 两侧游廊
   [-1, 1].forEach((s) => {
-    const corr = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.2, 8), corrMat);
-    corr.position.set(s * (bays * 1.7) / 2 - s * 0.4, 1.1, 2.5);
+    const corr = makeCorridor(8);
+    corr.position.set(s * ((bays * 1.7) / 2 + 1.6), 0, 1);
     g.add(corr);
-    const corrRoof = new THREE.Mesh(hipRoofGeo(1.4, 8.6, 0.8, 6), roofMat);
-    corrRoof.position.set(corr.position.x, 2.2, 2.5);
-    g.add(corrRoof);
   });
 
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 寺庙：殿身 + 前月台 + 塔幢变体 ---------- */
-export function createTemple(spec) {
+/* 两层 / 三层楼阁 */
+export function createPavilionComplex(spec = {}) {
+  const g = new THREE.Group();
+  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, levels = 2 } = spec;
+  const lower = createHall({ bays, wallH: 3.0, roofH: 1.6, roofMat, wallMat, columns: true });
+  g.add(lower);
+  const upper = createHall({ bays: bays - 1, depth: 4, wallH: 2.6, roofH: 2.0, roofMat, wallMat, columns: true });
+  upper.position.y = 4.4;
+  g.add(upper);
+  if (levels >= 3) {
+    const top = createHall({ bays: bays - 2, depth: 3.6, wallH: 2.2, roofH: 1.8, roofMat, wallMat, columns: true });
+    top.position.y = 8.0;
+    g.add(top);
+  }
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 寺院：山门 + 正殿 + 后楼 + 侧塔幢 */
+export function createTempleComplex(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1 } = spec;
-  const main = createHall({ bays: 5, roofMat: M.roofGr, wallMat: M.wall });
+  const main = createHall({ bays: 5, roofMat: M.roofGr, wallMat: M.wall, doubleEave: true });
   g.add(main);
   // 前月台
-  const terrace = new THREE.Mesh(new THREE.BoxGeometry(7, 0.5, 3), M.stone);
-  terrace.position.set(0, 0.25, 4.2);
-  g.add(terrace);
-  // 简化塔幢（寺观标识）
-  const pagoda = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 2.4, 8), M.brick);
-  body.position.y = 1.2;
-  const cap = new THREE.Mesh(pyramidRoofGeo(1.6, 1.6, 1.0), M.roofGr);
-  cap.position.y = 2.4;
-  pagoda.add(body, cap);
+  box(7, 0.5, 3, M.stone, 0, 0.25, 4.2, g);
+  // 后楼
+  const rear = createHall({ bays: 4, depth: 4, wallH: 2.6, roofH: 1.6, roofMat: M.roofGr, wallMat: M.wall, columns: false });
+  rear.position.set(0, 0, -6);
+  g.add(rear);
+  // 侧塔幢
+  const pagoda = makePagoda(0.9);
   pagoda.position.set(5.5, 0, -1);
   g.add(pagoda);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 临水榭亭：挑出平台 + 攒尖亭 ---------- */
-export function createWaterside(spec) {
+/* 临水榭 / 阁：挑台 + 殿或攒尖亭 */
+export function createWatersideComplex(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1, pavilion = false } = spec;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 6), M.stone);
-  deck.position.y = 0.15;
-  g.add(deck);
+  box(7, 0.3, 6, M.stone, 0, 0.15, 0, g);
   if (pavilion) {
     const pav = createHall({ bays: 3, roofType: 'pyramid', wallH: 2.6, roofH: 1.8, columns: true });
     pav.position.y = 0.3;
@@ -227,8 +332,8 @@ export function createWaterside(spec) {
   return shadowify(g);
 }
 
-/* ---------- 田园/山林院落：散屋 + 疏篱 + 树木山石 ---------- */
-export function createGarden(spec) {
+/* 田园村落：矮屋 + 疏篱 + 田畦 */
+export function createVillage(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1 } = spec;
   const h1 = createHall({ bays: 3, wallH: 2.5, roofH: 1.5, columns: false, wallMat: M.brick });
@@ -237,73 +342,91 @@ export function createGarden(spec) {
   h2.position.set(2.2, 0, 1.6);
   h2.rotation.y = 0.4;
   g.add(h1, h2);
+  // 疏篱
+  for (let i = 0; i < 6; i++) box(0.12, 0.8, 0.12, M.fence, -3.5 + i * 1.4, 0.4, 3.2, g);
+  box(7.0, 0.06, 0.1, M.fence, 0, 0.7, 3.2, g);
+  // 田畦（浅绿方格）
+  for (let i = 0; i < 3; i++) box(1.6, 0.05, 1.2, M.plane, -2.4 + i * 2.4, 0.03, -3.2, g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 西洋楼：石砌台座 + 柱廊 + 平檐（除已提供 glb 外的简化体块） ---------- */
-export function createWestern(spec) {
+/* 山景：堆石假山 + 敞轩 */
+export function createMountain(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1 } = spec;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(10, 1.2, 6), M.western);
-  base.position.y = 0.6;
-  g.add(base);
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(8.6, 3.0, 4.4), M.western);
-  wall.position.y = 2.7;
-  g.add(wall);
-  // 西式柱廊
-  for (let i = 0; i < 5; i++) {
-    const x = -3.4 + i * 1.7;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.0, 10), M.stone);
-    col.position.set(x, 2.7, 2.4);
-    g.add(col);
-  }
-  const cornice = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.5, 6.4), M.western);
-  cornice.position.y = 4.4;
-  g.add(cornice);
+  const r1 = makeRock(1.6); r1.position.set(-1.6, 0.6, -0.6); g.add(r1);
+  const r2 = makeRock(1.2); r2.position.set(1.8, 0.5, 0.8); g.add(r2);
+  const r3 = makeRock(0.9); r3.position.set(0.4, 0.4, -1.8); g.add(r3);
+  const xuan = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.5, columns: true, roofType: 'pyramid' });
+  xuan.position.set(1.2, 0, 1.4);
+  g.add(xuan);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
 
-/* ---------- 佛城（舍卫城）：方形围墙 + 城门 + 内殿 ---------- */
+/* 福海仙岛：石岛台基 + 重檐主殿 + 攒尖亭 + 曲桥 */
+export function createIsland(spec = {}) {
+  const g = new THREE.Group();
+  const { scale = 1 } = spec;
+  box(11, 0.5, 11, M.stone, 0, 0.25, 0, g);
+  const main = createHall({ bays: 5, roofMat: M.roofB, wallMat: M.wall, doubleEave: true });
+  main.position.set(0, 0, -1.5);
+  g.add(main);
+  const pav = createHall({ bays: 2, roofType: 'pyramid', wallH: 2.4, roofH: 1.6, columns: true });
+  pav.position.set(3.2, 0, 2.6);
+  g.add(pav);
+  const bridge = makeBridge(5, 0.8);
+  bridge.position.set(-3.6, 0, 0);
+  bridge.rotation.y = Math.PI / 2;
+  g.add(bridge);
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 佛城（舍卫城）：围墙 + 角楼 + 南门楼 + 前后殿 */
 export function createFortress(spec = {}) {
   const g = new THREE.Group();
   const wallMat = M.brick;
   const half = 7;
-  const wallH = 3.0, thick = 0.6;
-  // 四面围墙
-  const n = new THREE.Mesh(new THREE.BoxGeometry(half * 2, wallH, thick), wallMat);
-  n.position.set(0, wallH / 2, -half);
-  const s = n.clone(); s.position.z = half;
-  const e = new THREE.Mesh(new THREE.BoxGeometry(thick, wallH, half * 2), wallMat);
-  e.position.set(half, wallH / 2, 0);
-  const w = e.clone(); w.position.x = -half;
-  g.add(n, s, e, w);
-  // 南墙城门缺口两侧短墙 + 门楼
-  const gateL = new THREE.Mesh(new THREE.BoxGeometry(3.5, wallH, thick), wallMat);
-  gateL.position.set(-3.2, wallH / 2, half);
-  const gateR = gateL.clone(); gateR.position.x = 3.2;
-  g.add(gateL, gateR);
+  const wallH = 3.6, thick = 0.6;
+  const n = box(half * 2, wallH, thick, wallMat, 0, wallH / 2, -half, g);
+  const s = n.clone(); s.position.z = half; g.add(s);
+  const e = box(thick, wallH, half * 2, wallMat, half, wallH / 2, 0, g);
+  const w = e.clone(); w.position.x = -half; g.add(w);
+  // 墙顶压檐
+  box(half * 2 + 0.4, 0.25, thick + 0.3, M.stone, 0, wallH + 0.12, -half, g);
+  box(half * 2 + 0.4, 0.25, thick + 0.3, M.stone, 0, wallH + 0.12, half, g);
+  box(thick + 0.3, 0.25, half * 2 + 0.4, M.stone, half, wallH + 0.12, 0, g);
+  box(thick + 0.3, 0.25, half * 2 + 0.4, M.stone, -half, wallH + 0.12, 0, g);
+  // 南门缺口两侧短墙
+  box(3.5, wallH, thick, wallMat, -3.2, wallH / 2, half, g);
+  box(3.5, wallH, thick, wallMat, 3.2, wallH / 2, half, g);
   const gateRoof = new THREE.Mesh(pyramidRoofGeo(3.2, 2.4, 1.4), M.roofG);
   gateRoof.position.set(0, wallH, half);
   g.add(gateRoof);
-  // 内殿
+  // 四角角楼
+  [[-half, -half], [half, -half], [-half, half], [half, half]].forEach(([x, z]) => {
+    const turret = createHall({ bays: 1, depth: 2, wallH: 1.8, roofH: 1.0, columns: false, roofType: 'pyramid' });
+    turret.position.set(x, wallH, z);
+    g.add(turret);
+  });
+  // 内殿 + 前殿
   const inner = createHall({ bays: 4, wallH: 2.6, roofH: 1.6, columns: true });
-  inner.position.y = 0;
   g.add(inner);
+  const front = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.4, columns: false });
+  front.position.set(0, 0, -5);
+  g.add(front);
   g.scale.setScalar(spec.scale || 0.9);
   return shadowify(g);
 }
 
-/* ---------- 卍字 / 田字水中殿：中央殿 + 四向跨廊屋 ---------- */
+/* 卍字 / 田字水中殿：基座 + 中央殿 + 四向跨廊屋 */
 export function createCrossHall(spec = {}) {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(13, 0.6, 13), M.stone);
-  base.position.y = 0.3;
-  g.add(base);
+  box(13, 0.6, 13, M.stone, 0, 0.3, 0, g);
   const center = createHall({ bays: 4, wallH: 2.6, roofH: 1.6, columns: false });
   g.add(center);
-  // 四向跨屋
   [[0, -4.6], [0, 4.6], [-4.6, 0], [4.6, 0]].forEach(([x, z]) => {
     const wing = createHall({ bays: 2, depth: 3.4, wallH: 2.2, roofH: 1.3, columns: false, wallMat: M.wall });
     wing.position.set(x, 0.6, z);
@@ -313,12 +436,134 @@ export function createCrossHall(spec = {}) {
   return shadowify(g);
 }
 
+/* 宫廷大戏楼：三层主楼 + 扮戏楼 + 对面看戏殿 + 游廊围合 */
+export function createTheatre(spec = {}) {
+  const g = new THREE.Group();
+  const { scale = 1 } = spec;
+  const main = createPavilionComplex({ bays: 5, levels: 3, roofMat: M.roofGr });
+  g.add(main);
+  // 后台扮戏楼（后贴）
+  const back = createHall({ bays: 4, depth: 3.6, wallH: 2.6, roofH: 1.5, columns: false });
+  back.position.set(0, 0, -5);
+  g.add(back);
+  // 对面看戏殿（前）
+  const hall = createHall({ bays: 4, wallH: 2.8, roofH: 1.7, columns: true });
+  hall.position.set(0, 0, 7);
+  g.add(hall);
+  // 东西游廊
+  [-1, 1].forEach((s) => {
+    const corr = makeCorridor(10);
+    corr.position.set(s * 5, 0, 1);
+    g.add(corr);
+  });
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 藏书楼（天一阁式）：二层 + 前池 + 侧廊 */
+export function createLibrary(spec = {}) {
+  const g = new THREE.Group();
+  const { scale = 1 } = spec;
+  const lower = createHall({ bays: 6, wallH: 3.0, roofH: 1.5, columns: true });
+  g.add(lower);
+  const upper = createHall({ bays: 5, depth: 4, wallH: 2.6, roofH: 1.9, columns: true });
+  upper.position.y = 4.2;
+  g.add(upper);
+  // 前方水池
+  box(7, 0.15, 3, M.roofB, 0, 0.08, 4.5, g);
+  // 侧廊
+  [-1, 1].forEach((s) => {
+    const corr = makeCorridor(7);
+    corr.position.set(s * 4, 0, 0);
+    g.add(corr);
+  });
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 皇家祖庙：黄琉璃重檐九楹 + 月台 + 牌坊 + 华表 */
+export function createMemorial(spec = {}) {
+  const g = new THREE.Group();
+  const { scale = 1 } = spec;
+  const main = createHall({ bays: 9, roofMat: M.roofY, wallMat: M.wall, doubleEave: true });
+  main.position.set(0, 0, -1);
+  g.add(main);
+  // 大月台
+  box(13, 0.6, 5, M.stone, 0, 0.3, 3.6, g);
+  // 牌坊 + 华表一对
+  const paifang = makePaifang(0.9);
+  paifang.position.set(0, 0, 6.5);
+  g.add(paifang);
+  [-1, 1].forEach((s) => {
+    const hb = makeHuabiao(0.9);
+    hb.position.set(s * 6.5, 0, 5);
+    g.add(hb);
+  });
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
+/* 西洋楼子类型：tower 蓄水楼 / hill 线法山 / wall 线法画 / pond 方河 / gate 花园门 */
+export function createWesternComplex(spec = {}) {
+  const g = new THREE.Group();
+  const { scale = 1, westSub = 'hall' } = spec;
+
+  if (westSub === 'pond') {
+    // 方河：长方形水池
+    box(10, 0.15, 6, M.roofB, 0, 0.08, 0, g);
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  if (westSub === 'hill') {
+    // 线法山：堆土坡 + 顶亭
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 8), M.rock);
+    hill.scale.y = 0.7; hill.position.y = 0.4; g.add(hill);
+    const pav = createHall({ bays: 2, roofType: 'pyramid', wallH: 2.0, roofH: 1.4, columns: false });
+    pav.position.y = 2.2;
+    g.add(pav);
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  if (westSub === 'wall') {
+    // 线法画：长屏障墙 + 墙面色块（透视画示意）
+    box(12, 2.6, 0.6, M.wall, 0, 1.3, 0, g);
+    box(12.6, 0.5, 0.9, M.western, 0, 2.8, 0, g);
+    [-3, 0, 3].forEach((x) => box(1.6, 1.4, 0.1, M.western, x, 1.4, 0.32, g));
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  if (westSub === 'gate') {
+    // 花园门：门式牌坊 + 两侧短墙
+    const gate = makePaifang(0.9);
+    g.add(gate);
+    box(5, 1.8, 0.4, M.brick, -4.5, 0.9, 0, g);
+    box(5, 1.8, 0.4, M.brick, 4.5, 0.9, 0, g);
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  // 默认：tower 蓄水楼 / 普通西洋楼体块：石砌台座 + 柱廊 + 平檐
+  const base = box(10, 1.2, 6, M.western, 0, 0.6, 0, g);
+  const wall = box(8.6, 3.0, 4.4, M.western, 0, 2.7, 0, g);
+  for (let i = 0; i < 5; i++) {
+    const x = -3.4 + i * 1.7;
+    cyl(0.22, 0.22, 3.0, M.stone, x, 2.7, 2.4, g, 10);
+  }
+  box(10.4, 0.5, 6.4, M.western, 0, 4.4, 0, g);
+  if (westSub === 'tower') {
+    box(3.4, 1.4, 3.0, M.western, 0, 5.3, 0, g); // 顶部水箱方盒
+  }
+  g.scale.setScalar(scale);
+  return shadowify(g);
+}
+
 /* ---------- 植被 ---------- */
 export function makeTree(kind = 'pine', s = 1) {
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.4, 6), M.trunk);
-  trunk.position.y = 0.7;
-  g.add(trunk);
+  cyl(0.16, 0.24, 1.4, M.trunk, 0, 0.7, 0, g);
   if (kind === 'willow') {
     const crown = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3.4, 8), M.willow);
     crown.position.y = 2.8;
@@ -348,33 +593,64 @@ export function makeRock(s = 1) {
 }
 
 /* ============================================================================
- * 形制分类：依据 category 与名称/描述关键词，推断建模规格（示意级）
+ * 形制分类：依据 category、名称与描述关键词推断建模规格（示意级）
  * ========================================================================== */
+
+/* 显式专属形制覆盖（按景点 id） */
+const ID_OVERRIDES = {
+  hongciyonghu:   { variant: 'memorial', bays: 9,  roofMat: M.roofY },
+  anyougong:      { variant: 'memorial', bays: 9,  roofMat: M.roofY },
+  wenyuange:      { variant: 'library' },
+  tongleyuan:     { variant: 'theatre' },
+  sheweicheng:    { variant: 'fortress' },
+  wanfang:        { variant: 'cross' },
+  danbohingjing:  { variant: 'cross' },
+  pengdao:        { variant: 'island' },
+  fanghu:         { variant: 'island' },
+  haiyuekaijin:   { variant: 'island' },
+  xushuilou:      { variant: 'western', westSub: 'tower' },
+  xianfashan:     { variant: 'western', westSub: 'hill' },
+  xianfahua:      { variant: 'western', westSub: 'wall' },
+  fanghe:         { variant: 'western', westSub: 'pond' },
+  huayuanmen:     { variant: 'western', westSub: 'gate' },
+  xinghuachunguan:{ variant: 'village' },
+  duojiaruyun:    { variant: 'village' },
+  beiyuanshancun: { variant: 'village' },
+  xifengxiuse:    { variant: 'mountain' },
+  wulingchunse:   { variant: 'mountain' },
+  shizilin:       { variant: 'mountain' }
+};
+
 export function classifyScene(scene) {
   const cat = scene.category || '';
   const text = (scene.name || '') + (scene.description || '');
-  const roofMat = /寺|庙|祖庙|佛城|安佑|法慧|宝相|正觉/.test(cat + text) ? M.roofGr : M.roofG;
+  const override = ID_OVERRIDES[scene.id] || {};
 
-  let type = 'courtyard';
+  let variant = 'hall';
   let levels = 1;
   let bays = 5;
   let waterside = false;
   let scale = 0.9;
+  let roofMat = /寺|庙|祖庙|佛城|安佑|法慧|宝相|正觉/.test(cat + text) ? M.roofGr : M.roofG;
+  let westSub = 'hall';
 
-  if (cat === '西洋楼' || cat === '水法') {
-    type = 'western'; bays = 5;
+  if (override.variant) {
+    variant = override.variant;
+    roofMat = override.roofMat || roofMat;
+    bays = override.bays || bays;
+    westSub = override.westSub || westSub;
+  } else if (cat === '西洋楼') {
+    variant = 'western'; bays = 5;
   } else if (/寺|庙|祖庙|佛城/.test(cat)) {
-    type = 'temple';
-  } else if (/楼阁|楼台|戏台|戏楼|藏书楼|碑林/.test(cat) || /楼|阁/.test(scene.name || '')) {
-    type = 'pavilion'; levels = 2; bays = 5;
+    variant = 'temple';
+  } else if (/楼阁|楼台|戏台|戏楼|藏书楼/.test(cat) || /楼|阁/.test(scene.name || '')) {
+    variant = 'pavilion'; levels = 2; bays = 5;
   } else if (/湖景|福海|桥亭|流杯亭|桃源/.test(cat)) {
-    type = 'waterside'; waterside = true;
-  } else if (/村景|山景|园林|田字殿|卍字殿/.test(cat)) {
-    type = 'garden';
-  } else if (/正殿|寝宫|堂|馆|书屋|书斋|书院/.test(cat)) {
-    type = 'courtyard';
+    variant = 'waterside'; waterside = true;
+  } else if (/村景|山景|园林/.test(cat)) {
+    variant = 'garden';
   } else {
-    type = 'courtyard';
+    variant = 'hall';
   }
 
   // 开间按身份微调
@@ -382,24 +658,35 @@ export function classifyScene(scene) {
   else if (/寝宫|堂/.test(cat)) bays = 5;
   else if (/书院|书屋|书斋|馆/.test(cat)) bays = 4;
 
-  return { type, bays, levels, roofMat, wallMat: M.wall, waterside, scale, watersidePavilion: /亭|榭/.test(text) };
+  return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, watersidePavilion: /亭|榭/.test(text) };
 }
 
 /* 主入口：按规格生成建筑组 */
 export function buildBuilding(scene) {
-  // 特殊平面形制优先
-  if (scene.id === 'sheweicheng') return createFortress();
-  if (scene.id === 'wanfang' || scene.id === 'danbohingjing') return createCrossHall();
   const spec = classifyScene(scene);
   let g;
-  switch (spec.type) {
-    case 'pavilion': g = createPavilion({ bays: spec.bays, scale: spec.scale, roofMat: spec.roofMat }); break;
-    case 'temple':   g = createTemple({ scale: spec.scale }); break;
-    case 'waterside':g = createWaterside({ scale: spec.scale, pavilion: spec.watersidePavilion }); break;
-    case 'garden':   g = createGarden({ scale: spec.scale }); break;
-    case 'western':  g = createWestern({ scale: spec.scale }); break;
-    default:         g = createCourtyard({ bays: spec.bays, scale: spec.scale, roofMat: spec.roofMat });
+  switch (spec.variant) {
+    case 'memorial': g = createMemorial(spec); break;
+    case 'library': g = createLibrary(spec); break;
+    case 'theatre':  g = createTheatre(spec); break;
+    case 'fortress': g = createFortress(spec); break;
+    case 'cross':    g = createCrossHall(spec); break;
+    case 'island':   g = createIsland(spec); break;
+    case 'village': g = createVillage(spec); break;
+    case 'mountain': g = createMountain(spec); break;
+    case 'temple':   g = createTempleComplex(spec); break;
+    case 'pavilion': g = createPavilionComplex(spec); break;
+    case 'waterside':g = createWatersideComplex({ ...spec, pavilion: spec.watersidePavilion }); break;
+    case 'western':  g = createWesternComplex(spec); break;
+    default:         g = createCourtyard(spec);
   }
   g.userData.sceneId = scene.id;
   return g;
 }
+
+/* ---------- 兼容旧导出名（供历史调用方） ---------- */
+export const createPavilion = createPavilionComplex;
+export const createTemple = createTempleComplex;
+export const createWaterside = createWatersideComplex;
+export const createGarden = createVillage;
+export const createWestern = createWesternComplex;

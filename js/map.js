@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { classifyScene } from './buildings.js';
+import { classifyScene } from './buildings.js?v=4';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -76,11 +76,11 @@ function makeBlock(spec) {
   plat.position.y = 0.25;
   const wall = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.9, 2.8), matWall);
   wall.position.y = 1.45;
-  const roofMat = spec.type === 'temple' ? matRoofGr : matRoofG;
+  const roofMat = spec.variant === 'temple' ? matRoofGr : matRoofG;
   let roof;
-  if (spec.type === 'western') {
+  if (spec.variant === 'western') {
     roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 3.2), matWest);
-  } else if (spec.type === 'pavilion') {
+  } else if (spec.variant === 'pavilion') {
     roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.6, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
   } else {
