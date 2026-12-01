@@ -4,9 +4,10 @@ d = json.load(open(os.path.join(root, 'assets/data/scenes.json'), encoding='utf-
 sc = d['scenes'] if isinstance(d, dict) else d
 FIX = {'yuyueyuanfei': {'dz': -6}, 'xifengxiuse': {'dz': 3}, 'huifangshuyuan': {'dx': -3},
        'wenyuange': {'dx': 3}, 'ritianlinyu': {'dz': -3}, 'tongleyuan': {'dz': 3}, 'zuoshilinliu': {'dx': 5},
-       'louyuekaiyun': {'dx': 7}, 'kuorandagong': {'dx': -6, 'dz': -6}, 'hanqiuguan': {'dz': 12}}
-W = [('后湖', -60, 0, 15 * 1.3, 15), ('福海', -4, -30, 23 * 1.25, 23),
-     ('长春西湖', 46, -43, 13 * 1.2, 13), ('绮春湖', 62, 36, 15 * 1.35, 15 * 0.85)]
+       'louyuekaiyun': {'dx': 7}, 'kuorandagong': {'dx': -6, 'dz': -6}, 'hanqiuguan': {'dz': 12},
+       'tiandiyijiachun': {'dx': -3}}
+W = [('后湖', -60, 0, 13 * 1.3, 13), ('福海', -4, -30, 20 * 1.25, 20),
+     ('长春西湖', 46, -43, 11.5 * 1.2, 11.5), ('绮春湖', 62, 36, 13.5 * 1.35, 13.5 * 0.85)]
 
 def pw(x, y):
     return (x - 535) * 0.28, (y - 415) * 0.28
