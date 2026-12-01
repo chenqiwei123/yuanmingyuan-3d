@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全园三园沙盘 | 圆明园数字复原</title>
+  <link rel="icon" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>全园三园沙盘 · 77 景点位导览</h1>
+      <div class="sub">圆明园 · 长春园 · 绮春园；金色为已复原景，灰色为待认领示意点位</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" onclick="location.href='tour.html'">进入西洋楼漫游</button>
+    <button class="btn" onclick="location.href='index.html'">返回首页</button>
+  </div>
+
+  <div class="filter-bar legend" style="left:20px;top:84px;bottom:auto;">
+    <div class="row"><button class="btn active" data-garden="all">全部</button></div>
+    <div class="row"><button class="btn" data-garden="圆明园">圆明园</button></div>
+    <div class="row"><button class="btn" data-garden="长春园">长春园</button></div>
+    <div class="row"><button class="btn" data-garden="绮春园">绮春园</button></div>
+  </div>
+
+  <div class="legend" style="left:20px;bottom:18px;">
+    <div class="row"><span class="dot done"></span>已复原 15 景（可查看考据图）</div>
+    <div class="row"><span class="dot todo"></span>待认领 60 景（点位示意）</div>
+  </div>
+
+  <div class="hintbar">拖拽旋转视角 · 滚轮缩放 · 点击点位查看景点知识与依据</div>
+
+  <script src="assets/data/scenes-data.js"></script>
+  <script src="js/common.js"></script>
+  <script type="module" src="js/map.js"></script>
+</body>
+</html>

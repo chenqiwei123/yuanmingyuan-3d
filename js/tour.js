@@ -1,0 +1,379 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(draco);
+
+/* ---------- 基础场景 ---------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b2420);
+scene.fog = new THREE.Fog(0x1b2420, 130, 340);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(30, 18, 38);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-5, 5, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 8;
+controls.maxDistance = 170;
+
+/* ---------- 第一人称行走漫游 ---------- */
+const walk = { active: false, speed: 8, height: 1.7 };
+const keys = {};
+let yaw = Math.atan2(camera.position.x, camera.position.z);
+let pitch = 0;
+let dragging = false;
+let lastX = 0, lastY = 0;
+
+window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+function onPointerDown(e) {
+  if (!walk.active) return;
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+}
+renderer.domElement.addEventListener('pointerdown', onPointerDown);
+window.addEventListener('pointerdown', onPointerDown);
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointermove', (e) => {
+  if (!walk.active || !dragging) return;
+  yaw -= (e.clientX - lastX) * 0.003;
+  pitch -= (e.clientY - lastY) * 0.003;
+  pitch = Math.max(-1.2, Math.min(1.2, pitch));
+  lastX = e.clientX; lastY = e.clientY;
+});
+
+function updateWalk(dt) {
+  const forward = new THREE.Vector3();
+  camera.getWorldDirection(forward);
+  forward.y = 0; forward.normalize();
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  const step = walk.speed * dt;
+  if (keys['w'] || keys['arrowup']) camera.position.addScaledVector(forward, step);
+  if (keys['s'] || keys['arrowdown']) camera.position.addScaledVector(forward, -step);
+  if (keys['a'] || keys['arrowleft']) camera.position.addScaledVector(right, -step);
+  if (keys['d'] || keys['arrowright']) camera.position.addScaledVector(right, step);
+  camera.position.x = Math.max(-130, Math.min(130, camera.position.x));
+  camera.position.z = Math.max(-130, Math.min(130, camera.position.z));
+  camera.position.y = walk.height;
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+}
+
+const btnMode = document.getElementById('btn-mode');
+const walkHint = document.getElementById('walk-hint');
+function setWalkMode(on) {
+  walk.active = on;
+  controls.enabled = !on;
+  btnMode.textContent = on ? '● 行走漫游' : '○ 环绕观察';
+  btnMode.classList.toggle('primary', on);
+  walkHint.style.display = on ? 'block' : 'none';
+  if (on) {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    yaw = Math.atan2(dir.x, dir.z);
+    pitch = Math.asin(dir.y);
+  }
+}
+btnMode.addEventListener('click', () => setWalkMode(!walk.active));
+
+/* ---------- 光照 ---------- */
+const hemi = new THREE.HemisphereLight(0xcfd8e6, 0x51483a, 0.75);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
+sun.position.set(45, 70, 25);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -90;
+sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 90;
+sun.shadow.camera.bottom = -90;
+scene.add(sun);
+
+/* ---------- 地面与水面 ---------- */
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(420, 420),
+  new THREE.MeshStandardMaterial({ color: 0x6d7a5a, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const lake = new THREE.Mesh(
+  new THREE.CircleGeometry(34, 48),
+  new THREE.MeshStandardMaterial({ color: 0x3d6b74, roughness: 0.15, metalness: 0.1 })
+);
+lake.rotation.x = -Math.PI / 2;
+lake.position.set(-22, 0.03, 48);
+scene.add(lake);
+
+/* 线法松（简化锥形树）点缀 */
+const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.9 });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 });
+for (let i = 0; i < 26; i++) {
+  const pine = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.2, 6), trunkMat);
+  trunk.position.y = 0.6;
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 7), pineMat);
+  crown.position.y = 2.6;
+  pine.add(trunk, crown);
+  const a = Math.random() * Math.PI * 2;
+  const r = 30 + Math.random() * 70;
+  pine.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+  pine.scale.setScalar(0.8 + Math.random() * 0.8);
+  pine.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(pine);
+}
+
+/* ---------- 真实 glb 模型 ---------- */
+const mixers = [];
+function loadModel(url, x, z) {
+  gltfLoader.load(url, (gltf) => {
+    const obj = gltf.scene;
+    obj.position.set(x, 0, z);
+    obj.traverse((o) => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    scene.add(obj);
+    if (gltf.animations && gltf.animations.length) {
+      const mixer = new THREE.AnimationMixer(obj);
+      gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
+      mixers.push(mixer);
+    }
+  });
+}
+loadModel('assets/models/haiyantang.glb', 0, 0);      // 海晏堂
+loadModel('assets/models/xieqiqu.glb', -58, 12);     // 谐奇趣
+
+/* ---------- 占位建筑 ---------- */
+function makePlaceholder(wallColor) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(9, 1, 7),
+    new THREE.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.9 })
+  );
+  base.position.y = 0.5;
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(6.5, 3.2, 4.5),
+    new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.85 })
+  );
+  wall.position.y = 2.6;
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(5.2, 2.4, 4),
+    new THREE.MeshStandardMaterial({ color: 0x2f6b5e, roughness: 0.7 })
+  );
+  roof.position.y = 5.4;
+  roof.rotation.y = Math.PI / 4;
+  g.add(base, wall, roof);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+/* 占位景布置：id -> [x, z, 墙体色] */
+const placeholders = [
+  ['yangquelong', -30, -16, 0xd9b8a4],
+  ['wanhuazhen', -15, 20, 0xd9b8a4],
+  ['wuzhuting', 22, -18, 0xc9b79a],
+  ['fangwaiguan', 36, 12, 0xd9b8a4],
+  ['yuanyingguan', 50, -10, 0xd9b8a4],
+  ['dashuifa', 66, 4, 0xd8d2c2],
+  ['guanshuifa', 66, 24, 0xd8d2c2],
+  ['haiyuekaijin', -22, 46, 0xc9b79a],
+];
+placeholders.forEach(([id, x, z, color]) => {
+  const p = makePlaceholder(color);
+  p.position.set(x, 0, z);
+  scene.add(p);
+});
+
+/* ---------- 热点标记 ---------- */
+const hotTargets = [];
+
+function makeLabelSprite(name) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(24,29,25,0.92)';
+  ctx.strokeStyle = '#c9a35c';
+  ctx.lineWidth = 4;
+  roundRect(ctx, 8, 12, 240, 72, 16);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e6cf9a';
+  ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(name, 128, 48);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(11, 4.1, 1);
+  return sprite;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function addHotspot(id, x, z, y = 4) {
+  const label = makeLabelSprite(YMY.byId(id).name);
+  label.position.set(x, y + 5, z);
+  scene.add(label);
+  const hit = new THREE.Mesh(
+    new THREE.SphereGeometry(2.4, 12, 12),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hit.position.set(x, y + 3, z);
+  hit.userData.sceneId = id;
+  scene.add(hit);
+  hotTargets.push(hit);
+}
+
+/* 两个真实模型热点 */
+addHotspot('haiyantang', 0, 0, 6);
+addHotspot('xieqiqu', -58, 12, 5);
+/* 占位景热点 */
+placeholders.forEach(([id, x, z]) => addHotspot(id, x, z));
+
+/* ---------- 点击 / 悬停 ---------- */
+const ray = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+function pick(e) {
+  pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  ray.setFromCamera(pointer, camera);
+  return ray.intersectObjects(hotTargets, false);
+}
+renderer.domElement.addEventListener('click', (e) => {
+  const hits = pick(e);
+  if (hits.length) YMY.openPanel(YMY.byId(hits[0].object.userData.sceneId));
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const hits = pick(e);
+  renderer.domElement.style.cursor = hits.length ? 'pointer' : 'grab';
+});
+
+/* ---------- 自动巡游 ---------- */
+const stops = [
+  { pos: [0, 10, 36], target: [0, 4, 0] },
+  { pos: [-58, 9, 32], target: [-58, 3, 12] },
+  { pos: [66, 10, 32], target: [66, 4, 10] },
+  { pos: [-22, 15, 58], target: [-22, 2, 46] },
+];
+let touring = false;
+let stopIndex = 0;
+let stopTimer = null;
+const btnTour = document.getElementById('btn-tour');
+
+function flyTo(stop) {
+  const fromPos = camera.position.clone();
+  const fromTgt = controls.target.clone();
+  const toPos = new THREE.Vector3(...stop.pos);
+  const toTgt = new THREE.Vector3(...stop.target);
+  const t0 = performance.now();
+  (function step(now) {
+    const k = Math.min((now - t0) / 1400, 1);
+    const e = 1 - Math.pow(1 - k, 3);
+    camera.position.lerpVectors(fromPos, toPos, e);
+    controls.target.lerpVectors(fromTgt, toTgt, e);
+    if (k < 1 && touring) requestAnimationFrame(step);
+  })(t0);
+}
+
+function nextStop() {
+  flyTo(stops[stopIndex % stops.length]);
+  stopIndex++;
+}
+btnTour.addEventListener('click', () => {
+  touring = !touring;
+  btnTour.textContent = touring ? '■ 停止巡游' : '▶ 自动巡游';
+  if (touring) {
+    nextStop();
+    stopTimer = setInterval(nextStop, 6000);
+  } else {
+    clearInterval(stopTimer);
+  }
+});
+
+/* ---------- 录屏机位预设 ---------- */
+const presets = [
+  { pos: [-5, 4, 20], target: [-8, 4, 0] },      // 镜01 水池低角度特写
+  { pos: [20, 15, 24], target: [-8, 5, 0] },   // 镜02 大殿环绕全景
+  { pos: [-30, 7, 10], target: [-8, 4, 0] },     // 镜03 石台横移位
+  { pos: [2, 4, 12], target: [-8, 4, 0] },     // 镜04 兽首近景
+  { pos: [-8, 30, 60], target: [-8, 2, 0] },    // 镜14 高位拉远全景
+];
+
+function flyToPos(pos, target, dur = 1400) {
+  const fromPos = camera.position.clone();
+  const fromTgt = controls.target.clone();
+  const toPos = new THREE.Vector3(...pos);
+  const toTgt = new THREE.Vector3(...target);
+  const t0 = performance.now();
+  (function step(now) {
+    const k = Math.min((now - t0) / dur, 1);
+    const e = 1 - Math.pow(1 - k, 3);
+    camera.position.lerpVectors(fromPos, toPos, e);
+    controls.target.lerpVectors(fromTgt, toTgt, e);
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+
+document.querySelectorAll('[data-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = presets[Number(btn.dataset.preset)];
+    flyToPos(p.pos, p.target);
+  });
+});
+
+/* ---------- 纯净录屏模式 ---------- */
+const btnCinema = document.getElementById('btn-cinema');
+function toggleCinema() {
+  document.body.classList.toggle('cinema');
+  btnCinema.textContent = document.body.classList.contains('cinema') ? '显示界面' : '隐藏界面';
+}
+btnCinema.addEventListener('click', toggleCinema);
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'h' || e.key === 'H') toggleCinema();
+});
+
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, getYaw: () => yaw, getDragging: () => dragging };
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  mixers.forEach((m) => m.update(dt));
+  if (walk.active) updateWalk(dt); else controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});

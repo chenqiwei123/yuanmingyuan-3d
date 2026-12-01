@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>西洋楼片区 · 精细漫游 | 圆明园数字复原</title>
+  <link rel="icon" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>西洋楼片区 · 精细漫游</h1>
+      <div class="sub">长春园西洋楼 · 谐奇趣 / 海晏堂为可旋转 3D 模型，其余景点为考据占位与热点标注</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
+    <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
+    <button class="btn" onclick="location.href='index.html'">返回首页</button>
+  </div>
+
+  <div class="presetbar">
+    <span class="preset-label">录屏机位：</span>
+    <button class="btn small" data-preset="0">① 水池特写</button>
+    <button class="btn small" data-preset="1">② 大殿全景</button>
+    <button class="btn small" data-preset="2">③ 石台横移</button>
+    <button class="btn small" data-preset="3">④ 兽首近景</button>
+    <button class="btn small" data-preset="4">⑤ 高位全景</button>
+    <button class="btn small" id="btn-cinema">隐藏界面</button>
+    <button class="btn small" id="btn-mode">○ 环绕观察</button>
+  </div>
+
+  <div class="walk-hint" id="walk-hint" style="display:none">WASD / 方向键移动 · 按住鼠标拖拽转视角 · Shift 加速 · 点击金色标记查看知识</div>
+
+  <div class="hintbar">左键拖拽旋转 · 滚轮缩放 · 右键平移 · 点击金色标记查看景点知识与考据依据</div>
+  <div class="legend">
+    <div class="row"><span class="dot cur"></span>真实 glb 模型（可旋转查看）</div>
+    <div class="row"><span class="dot done"></span>考据复原占位景</div>
+    <div class="row"><span class="dot todo"></span>待认领景点（示意）</div>
+  </div>
+
+  <script src="assets/data/scenes-data.js"></script>
+  <script src="js/common.js"></script>
+  <script type="module" src="js/tour.js"></script>
+</body>
+</html>
