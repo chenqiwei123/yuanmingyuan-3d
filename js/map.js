@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { classifyScene } from './buildings.js?v=6';
+import { classifyScene } from './buildings.js?v=8';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -66,10 +66,10 @@ function water(cx, cz, r, sx, sz) {
   m.position.set(cx, 0.03, cz);
   scene.add(m);
 }
-water(-60, 0, 15, 1.3, 1.0);
-water(-4, -30, 23, 1.25, 1.0);
-water(46, -43, 13, 1.2, 1.0);
-water(62, 36, 15, 1.35, 0.85);
+water(-60, 0, 13, 1.3, 1.0);
+water(-4, -30, 20, 1.25, 1.0);
+water(46, -43, 11.5, 1.2, 1.0);
+water(62, 36, 13.5, 1.35, 0.85);
 
 /* ---------- 点位低模建筑 ---------- */
 const pickTargets = [];
@@ -91,6 +91,7 @@ const LAYOUT_FIX = {
   louyuekaiyun: { dx: 7 },
   kuorandagong: { dx: -6, dz: -6 },
   hanqiuguan: { dz: 12 },
+  tiandiyijiachun: { dx: -3 },
 };
 
 const matStone = new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 });
