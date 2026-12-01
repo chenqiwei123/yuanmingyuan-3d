@@ -10,10 +10,13 @@ import * as THREE from 'three';
 /* ---------- 共享材质（缓存复用，控制 draw call 与内存） ---------- */
 export const M = {
   stone:  new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 }),   // 汉白玉台基
+  stoneDk:new THREE.MeshStandardMaterial({ color: 0xa99f8a, roughness: 0.95 }),  // 台明下层石
   wall:   new THREE.MeshStandardMaterial({ color: 0xeee7d6, roughness: 0.95 }),   // 白粉墙
   brick:  new THREE.MeshStandardMaterial({ color: 0x7d7263, roughness: 0.95 }),  // 青砖墙
-  wood:   new THREE.MeshStandardMaterial({ color: 0x7a3b2e, roughness: 0.8 }),    // 朱红木柱
+  wood:   new THREE.MeshStandardMaterial({ color: 0x8a3327, roughness: 0.75 }),    // 朱红木柱
   woodDk: new THREE.MeshStandardMaterial({ color: 0x5a3a2c, roughness: 0.85 }),   // 深棕梁架门窗
+  teal:   new THREE.MeshStandardMaterial({ color: 0x2f6b5e, roughness: 0.8 }),    // 青绿梁枋彩画
+  gold:   new THREE.MeshStandardMaterial({ color: 0xc9a35c, roughness: 0.55, metalness: 0.25 }), // 琉璃剪边/脊饰
   door:   new THREE.MeshStandardMaterial({ color: 0x2c2019, roughness: 0.8 }),
   roofG:  new THREE.MeshStandardMaterial({ color: 0x495257, roughness: 0.75 }),  // 灰瓦
   roofGr: new THREE.MeshStandardMaterial({ color: 0x3f6b5d, roughness: 0.7 }),   // 绿琉璃
@@ -21,12 +24,21 @@ export const M = {
   roofB:  new THREE.MeshStandardMaterial({ color: 0x3a5f7d, roughness: 0.7 }),  // 蓝瓦
   roofBr: new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.75 }), // 棕红二色瓦
   rock:   new THREE.MeshStandardMaterial({ color: 0x7d7466, roughness: 1 }),
+  rockBank:new THREE.MeshStandardMaterial({ color: 0x8a8071, roughness: 1 }),    // 驳岸黄石
+  path:   new THREE.MeshStandardMaterial({ color: 0xb9b09a, roughness: 1 }),     // 铺石步道
   trunk:  new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }),
   pine:   new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.95 }),
-  willow: new THREE.MeshStandardMaterial({ color: 0x4a7a4a, roughness: 0.95 }),
+  willow: new THREE.MeshStandardMaterial({ color: 0x55804a, roughness: 0.95 }),
   plane:  new THREE.MeshStandardMaterial({ color: 0x5d8a4e, roughness: 0.95 }),
+  blossom:new THREE.MeshStandardMaterial({ color: 0xd9a7b3, roughness: 0.95 }),   // 桃杏粉花
   western:new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.85 }),
-  fence:  new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 1 })
+  fence:  new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 1 }),
+  skin:   new THREE.MeshStandardMaterial({ color: 0xd9b48c, roughness: 0.85 }),
+  hat:    new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 }),
+  robeOfficial: new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.9 }), // 石青官袍
+  robeAttendant:new THREE.MeshStandardMaterial({ color: 0x4a5a52, roughness: 0.9 }),  // 青褐侍从
+  robeLady:  new THREE.MeshStandardMaterial({ color: 0x7a4652, roughness: 0.9 }),  // 枣红旗装
+  robeGuest: new THREE.MeshStandardMaterial({ color: 0x6b563e, roughness: 0.9 })    // 褐灰游人长衫
 };
 
 // 屋顶双面渲染，避免檐下仰视与山面发黑
@@ -96,43 +108,47 @@ export function createHall(opts = {}) {
   const g = new THREE.Group();
   const w = bays * 1.7 + 1.6;
   const d = depth;
+  const plinthH = plinth ? 0.8 : 0;
 
-  // 台基
+  // 两层石台基：下层驳岸石 + 上层台明（高出水线，柱脚立于台明）
   if (plinth) {
-    box(w + 1.2, 0.8, d + 1.2, M.stone, 0, 0.4, 0, g);
-    // 正面台阶
+    box(w + 1.6, 0.35, d + 1.6, M.stoneDk, 0, 0.175, 0, g);
+    box(w + 1.2, 0.45, d + 1.2, M.stone, 0, 0.35 + 0.225, 0, g);
+    // 正面两级台阶
     box(3.2, 0.28, 1.1, M.stone, 0, 0.14, d / 2 + 0.9, g);
     box(2.4, 0.28, 0.8, M.stone, 0, 0.42, d / 2 + 0.55, g);
   }
 
   // 殿身墙
-  box(w, wallH, d - 1.2, wallMat, 0, 0.8 + wallH / 2, 0, g);
+  box(w, wallH, d - 1.2, wallMat, 0, plinthH + wallH / 2, 0, g);
 
-  // 前檐柱列
+  // 前檐柱列 + 柱础
   if (columns) {
     const n = bays + 1;
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + (w / (n - 1)) * i;
-      cyl(0.16, 0.18, wallH, M.wood, x, 0.8 + wallH / 2, d / 2 - 0.5, g);
+      cyl(0.22, 0.24, 0.14, M.stoneDk, x, plinthH + 0.07, d / 2 - 0.5, g, 10); // 柱础
+      cyl(0.16, 0.18, wallH, M.wood, x, plinthH + wallH / 2, d / 2 - 0.5, g);
     }
   }
 
   // 中央明间门板 + 两侧隔扇槛窗（不横贯全墙，保留白粉墙面）
-  box(w * 0.24, wallH * 0.66, 0.12, M.woodDk, 0, 0.8 + wallH * 0.4, (d - 1.2) / 2 + 0.02, g);
+  box(w * 0.24, wallH * 0.66, 0.12, M.woodDk, 0, plinthH + wallH * 0.4, (d - 1.2) / 2 + 0.02, g);
   [-1, 1].forEach((s) => {
-    box(w * 0.2, wallH * 0.5, 0.1, M.wood, s * w * 0.28, 0.8 + wallH * 0.38, (d - 1.2) / 2 + 0.02, g);
+    box(w * 0.2, wallH * 0.5, 0.1, M.wood, s * w * 0.28, plinthH + wallH * 0.38, (d - 1.2) / 2 + 0.02, g);
   });
   // 山面（左右墙）补槛窗暗示
   [-1, 1].forEach((s) => {
-    box(0.1, wallH * 0.45, d * 0.3, M.wood, s * (w / 2 - 0.02), 0.8 + wallH * 0.4, 0, g);
+    box(0.1, wallH * 0.45, d * 0.3, M.wood, s * (w / 2 - 0.02), plinthH + wallH * 0.4, 0, g);
   });
-  // 檐口浅色板
-  box(w + 0.5, 0.16, d + 0.5, M.stone, 0, 0.8 + wallH - 0.05, 0, g);
+  // 青绿梁枋（檐下彩画带）+ 檐口板
+  box(w + 0.5, 0.22, d + 0.5, M.teal, 0, plinthH + wallH - 0.12, 0, g);
+  box(w + 0.5, 0.1, d + 0.5, M.stone, 0, plinthH + wallH - 0.02, 0, g);
 
   // 重檐：墙身中部一圈披檐
   if (doubleEave) {
     const lowerEave = new THREE.Mesh(hipRoofGeo(w + 1.6, d + 1.6, 0.9, w * 0.5), roofMat);
-    lowerEave.position.y = 0.8 + wallH * 0.62;
+    lowerEave.position.y = plinthH + wallH * 0.62;
     g.add(lowerEave);
   }
 
@@ -143,13 +159,14 @@ export function createHall(opts = {}) {
   } else {
     roof = new THREE.Mesh(hipRoofGeo(w + 1.4, d + 1.4, roofH, w * 0.5), roofMat);
   }
-  roof.position.y = 0.8 + wallH;
+  roof.position.y = plinthH + wallH;
   g.add(roof);
 
-  // 正脊 + 两端正吻（四坡顶）
+  // 正脊 + 两端正吻（四坡顶）；琉璃瓦顶加金色剪边脊饰
   if (roofType === 'hip') {
-    box(w * 0.5, 0.18, 0.22, roofMat, 0, 0.8 + wallH + roofH, 0, g);
-    [-1, 1].forEach((s) => box(0.18, 0.34, 0.26, roofMat, s * w * 0.25, 0.8 + wallH + roofH + 0.1, 0, g));
+    const ridgeMat = (roofMat === M.roofY || roofMat === M.roofGr || roofMat === M.roofB) ? M.gold : roofMat;
+    box(w * 0.5, 0.18, 0.22, ridgeMat, 0, plinthH + wallH + roofH, 0, g);
+    [-1, 1].forEach((s) => box(0.18, 0.34, 0.26, ridgeMat, s * w * 0.25, plinthH + wallH + roofH + 0.1, 0, g));
   }
 
   g.scale.setScalar(scale);
@@ -326,6 +343,7 @@ export function createWatersideComplex(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1, pavilion = false } = spec;
   box(7, 0.3, 6, M.stone, 0, 0.15, 0, g);
+  g.add(makeRockBank(7.6, 6.6, 0.9));
   if (pavilion) {
     const pav = createHall({ bays: 3, roofType: 'pyramid', wallH: 2.6, roofH: 1.8, columns: true });
     pav.position.y = 0.3;
@@ -372,11 +390,13 @@ export function createMountain(spec = {}) {
   return shadowify(g);
 }
 
-/* 福海仙岛：石岛台基 + 重檐主殿 + 攒尖亭 + 曲桥 */
+/* 福海仙岛：石岛台基 + 重檐主殿 + 攒尖亭 + 曲桥 + 自然石驳岸 */
 export function createIsland(spec = {}) {
   const g = new THREE.Group();
   const { scale = 1 } = spec;
   box(11, 0.5, 11, M.stone, 0, 0.25, 0, g);
+  const bank = makeRockBank(12.5, 12.5, 1);
+  g.add(bank);
   const main = createHall({ bays: 5, roofMat: M.roofB, wallMat: M.wall, doubleEave: true });
   main.position.set(0, 0, -1.5);
   g.add(main);
@@ -428,10 +448,11 @@ export function createFortress(spec = {}) {
   return shadowify(g);
 }
 
-/* 卍字 / 田字水中殿：基座 + 中央殿 + 四向跨廊屋 */
+/* 卍字 / 田字水中殿：石基座 + 驳岸 + 中央殿 + 四向跨廊屋 */
 export function createCrossHall(spec = {}) {
   const g = new THREE.Group();
   box(13, 0.6, 13, M.stone, 0, 0.3, 0, g);
+  g.add(makeRockBank(14, 14, 1));
   const center = createHall({ bays: 4, wallH: 2.6, roofH: 1.6, columns: false });
   g.add(center);
   [[0, -4.6], [0, 4.6], [-4.6, 0], [4.6, 0]].forEach(([x, z]) => {
@@ -581,6 +602,11 @@ export function makeTree(kind = 'pine', s = 1) {
     crown.position.y = 2.6;
     crown.scale.y = 0.85;
     g.add(crown);
+  } else if (kind === 'blossom') {
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 8), M.blossom);
+    crown.position.y = 2.6;
+    crown.scale.y = 0.85;
+    g.add(crown);
   } else {
     const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.2, 7), M.pine);
     c1.position.y = 2.0;
@@ -597,6 +623,78 @@ export function makeRock(s = 1) {
   r.scale.set(s, s * 0.7, s);
   r.rotation.set(Math.random(), Math.random(), Math.random());
   return shadowify(r);
+}
+
+/* 自然石驳岸：沿矩形岛/岸线一圈半埋黄石，避免台基直接泡入水中 */
+export function makeRockBank(w, d, s = 1) {
+  const g = new THREE.Group();
+  const per = Math.max(5, Math.round(w / 1.6));
+  const pts = [];
+  for (let i = 0; i <= per; i++) {
+    const x = -w / 2 + (w / per) * i;
+    pts.push([x, -d / 2], [x, d / 2]);
+  }
+  const perD = Math.max(5, Math.round(d / 1.6));
+  for (let i = 1; i < perD; i++) {
+    const z = -d / 2 + (d / perD) * i;
+    pts.push([-w / 2, z], [w / 2, z]);
+  }
+  pts.forEach(([x, z]) => {
+    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 0), M.rockBank);
+    r.scale.y = 0.6;
+    r.position.set(x + (Math.random() - 0.5) * 0.4, 0.18, z + (Math.random() - 0.5) * 0.4);
+    r.rotation.set(Math.random(), Math.random(), Math.random());
+    g.add(r);
+  });
+  g.scale.setScalar(s);
+  return shadowify(g);
+}
+
+/* ---------- 清代场景人物（低模示意，非写实复原） ---------- */
+const ROBE = {
+  official: M.robeOfficial,
+  attendant: M.robeAttendant,
+  lady: M.robeLady,
+  guest: M.robeGuest
+};
+
+export function makePerson(role = 'guest') {
+  const g = new THREE.Group();
+  const robe = ROBE[role] || M.robeGuest;
+  // 袍身（上窄下宽）
+  const body = cyl(0.2, 0.3, 1.25, robe, 0, 0.625, 0, g, 10);
+  // 下摆暗边
+  cyl(0.3, 0.3, 0.12, M.woodDk, 0, 0.06, 0, g, 10);
+  // 双臂（贴身两侧短筒）
+  [-1, 1].forEach((s) => {
+    const arm = cyl(0.07, 0.08, 0.7, robe, s * 0.26, 0.85, 0, g, 8);
+    arm.rotation.z = s * 0.18;
+  });
+  // 头
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), M.skin);
+  head.position.y = 1.45;
+  g.add(head);
+  // 冠帽
+  if (role === 'lady') {
+    // 旗头：横板 + 两朵绒花
+    box(0.42, 0.06, 0.16, M.hat, 0, 1.62, 0, g);
+    [-1, 1].forEach((s) => {
+      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), M.blossom);
+      flower.position.set(s * 0.18, 1.66, 0);
+      g.add(flower);
+    });
+  } else {
+    const hat = cyl(0.17, 0.2, 0.16, M.hat, 0, 1.6, 0, g, 10);
+    if (role === 'official') {
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), M.gold);
+      bead.position.y = 1.72;
+      g.add(bead);
+    }
+  }
+  g.scale.setScalar(0.95);
+  g.userData.isPerson = true;
+  g.userData.role = role;
+  return shadowify(g);
 }
 
 /* ============================================================================
