@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=6';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene } from './buildings.js?v=8';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -66,7 +66,8 @@ const LAYOUT_FIX = {
   zuoshilinliu:  { dx: 5 },   // 坐石临流：东偏出城垣，舍卫城佛城居中
   louyuekaiyun:  { dx: 7 },   // 镂月开云：后湖东南岸，东移出湖心
   kuorandagong:  { dx: -6, dz: -6 }, // 廓然大公：圆明园北部大池组团，北出福海
-  hanqiuguan:    { dz: 12 }   // 涵秋馆：绮春湖南岸临水馆舍，移出湖心
+  hanqiuguan:    { dz: 12 },  // 涵秋馆：绮春湖南岸临水馆舍，移出湖心
+  tiandiyijiachun:{ dx: -3 }  // 天地一家春：寝宫院落，西移临湖岸、不入水
 };
 
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
@@ -94,17 +95,17 @@ patch(24, 58, 90, 70, 0x6b5a44);       // 绮春园
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
-    new THREE.MeshStandardMaterial({ color: 0x3f6d76, roughness: 0.18, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({ color: 0x3a666e, roughness: 0.15, metalness: 0.12, transparent: true, opacity: 0.88 })
   );
   w.rotation.x = -Math.PI / 2;
   w.position.set(x, 0.04, z);
   w.scale.set(sx, sz, 1);
   scene.add(w);
 }
-water(-60, 0, 15, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
-water(-4, -30, 23, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
-water(46, -43, 13, 1.2, 1.0);     // 长春园西湖（海岳开襟圆形台基）
-water(62, 36, 15, 1.35, 0.85);    // 绮春湖面（凤麟洲等水洲）
+water(-60, 0, 13, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
+water(-4, -30, 20, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
+water(46, -43, 11.5, 1.2, 1.0);  // 长春园西湖（海岳开襟圆形台基）
+water(62, 36, 13.5, 1.35, 0.85);  // 绮春湖面（凤麟洲等水洲）
 
 /* ---------- 真实 glb 模型 ---------- */
 const draco = new DRACOLoader();
@@ -190,10 +191,10 @@ SCENES.forEach((s) => {
 
 /* ---------- 植被与山石（按水岸 / 寺院 / 村落分区配植，避让建筑） ---------- */
 const waterBodies = [
-  { x: -60, z: 0, r: 15, sx: 1.3, sz: 1.0 },
-  { x: -4, z: -30, r: 23, sx: 1.25, sz: 1.0 },
-  { x: 46, z: -43, r: 13, sx: 1.2, sz: 1.0 },
-  { x: 62, z: 36, r: 15, sx: 1.35, sz: 0.85 }
+  { x: -60, z: 0, r: 13, sx: 1.3, sz: 1.0 },
+  { x: -4, z: -30, r: 20, sx: 1.25, sz: 1.0 },
+  { x: 46, z: -43, r: 11.5, sx: 1.2, sz: 1.0 },
+  { x: 62, z: 36, r: 13.5, sx: 1.35, sz: 0.85 }
 ];
 function nearSpot(x, z, pad = 6) {
   return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
@@ -203,7 +204,8 @@ for (let i = 0; i < 70; i++) {
   const x = (Math.random() - 0.5) * 240;
   const z = (Math.random() - 0.5) * 200;
   if (nearSpot(x, z, 6)) continue;
-  const t = makeTree(['pine', 'plane'][i % 2], 0.7 + Math.random() * 0.6);
+  const kind = Math.random() < 0.15 ? 'blossom' : ['pine', 'plane'][i % 2];
+  const t = makeTree(kind, 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
   scene.add(t);
 }
@@ -244,6 +246,41 @@ for (let i = 0; i < 26; i++) {
   r.position.set((Math.random() - 0.5) * 220, 0.3, (Math.random() - 0.5) * 180);
   scene.add(r);
 }
+
+/* ---------- 清代人物 NPC（院内/岸畔，不入水） ---------- */
+function inWater(x, z) {
+  return waterBodies.some((w) => {
+    const ex = (x - w.x) / (w.r * w.sx), ez = (z - w.z) / (w.r * w.sz);
+    return ex * ex + ez * ez < 0.9;
+  });
+}
+function roleFor(sp) {
+  if (sp.variant === 'memorial' || sp.variant === 'hall') return Math.random() < 0.5 ? 'official' : 'attendant';
+  if (sp.variant === 'temple') return 'attendant';
+  if (sp.variant === 'waterside' || sp.variant === 'island') return Math.random() < 0.5 ? 'lady' : 'guest';
+  return 'guest';
+}
+const PEOPLE_SKIP_SUB = ['pond', 'hill', 'wall'];
+SCENES.forEach((s) => {
+  const p = spotPos[s.id];
+  const sp = classifyScene(s);
+  if (sp.variant === 'western' && PEOPLE_SKIP_SUB.includes(sp.westSub)) return;
+  const crowd = ['memorial', 'theatre'].includes(sp.variant) ? 2 : 1;
+  for (let i = 0; i < crowd; i++) {
+    let x = p.X, z = p.Z, ok = false;
+    for (let t = 0; t < 4; t++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = 3.5 + Math.random() * 3;
+      const tx = p.X + Math.cos(a) * rr, tz = p.Z + Math.sin(a) * rr;
+      if (!inWater(tx, tz) && !nearSpot(tx, tz, 2.2)) { x = tx; z = tz; ok = true; break; }
+    }
+    if (!ok) continue;
+    const person = makePerson(roleFor(sp));
+    person.position.set(x, 0, z);
+    person.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(person);
+  }
+});
 
 /* ---------- 第一人称行走漫游 ---------- */
 const walk = { active: false, speed: 9, height: 1.7 };
@@ -401,7 +438,7 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
