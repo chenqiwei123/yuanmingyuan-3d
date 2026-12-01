@@ -45,10 +45,16 @@
     <div class="row"><span class="dot cur"></span>真实 glb 模型（可旋转查看）</div>
     <div class="row"><span class="dot done"></span>考据复原占位景</div>
     <div class="row"><span class="dot todo"></span>待认领景点（示意）</div>
+    <div class="row"><button class="btn small" onclick="document.getElementById('plan-overlay').style.display='flex'">西洋楼总平面图</button></div>
   </div>
 
-  <script src="assets/data/scenes-data.js"></script>
-  <script src="js/common.js"></script>
+  <div class="plan-overlay" id="plan-overlay" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+    <button class="plan-close" aria-label="关闭" onclick="document.getElementById('plan-overlay').style.display='none'">×</button>
+    <img src="assets/images/maps/xiyanglou-plan.webp" alt="西洋楼总平面图（编号对照景点）" />
+  </div>
+
+  <script src="assets/data/scenes-data.js?v=9"></script>
+  <script src="js/common.js?v=9"></script>
   <script type="module" src="js/tour.js"></script>
 </body>
 </html>
