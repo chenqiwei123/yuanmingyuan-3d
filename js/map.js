@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { classifyScene } from './buildings.js?v=4';
+import { classifyScene } from './buildings.js?v=6';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -55,6 +55,22 @@ patch(-35, -15, 120, 110, 0x55704a);
 patch(55, -25, 85, 95, 0x6b6a4a);
 patch(20, 58, 95, 72, 0x6b5a44);
 
+// 四块主要水面（与全园漫游页一致）：后湖、福海、长春园西湖、绮春湖
+function water(cx, cz, r, sx, sz) {
+  const m = new THREE.Mesh(
+    new THREE.CircleGeometry(r, 40),
+    new THREE.MeshStandardMaterial({ color: 0x2c4a52, roughness: 0.4, transparent: true, opacity: 0.7 })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.scale.set(sx, sz, 1);
+  m.position.set(cx, 0.03, cz);
+  scene.add(m);
+}
+water(-60, 0, 15, 1.3, 1.0);
+water(-4, -30, 23, 1.25, 1.0);
+water(46, -43, 13, 1.2, 1.0);
+water(62, 36, 15, 1.35, 0.85);
+
 /* ---------- 点位低模建筑 ---------- */
 const pickTargets = [];
 const byGarden = { '圆明园': [], '长春园': [], '绮春园': [] };
@@ -62,6 +78,20 @@ const byGarden = { '圆明园': [], '长春园': [], '绮春园': [] };
 function toWorld(x, y) {
   return { X: (x - 535) * 0.28, Z: (y - 415) * 0.28 };
 }
+
+// 与全园漫游页一致的点位避让偏移
+const LAYOUT_FIX = {
+  yuyueyuanfei: { dz: -6 },
+  xifengxiuse: { dz: 3 },
+  huifangshuyuan: { dx: -3 },
+  wenyuange: { dx: 3 },
+  ritianlinyu: { dz: -3 },
+  tongleyuan: { dz: 3 },
+  zuoshilinliu: { dx: 5 },
+  louyuekaiyun: { dx: 7 },
+  kuorandagong: { dx: -6, dz: -6 },
+  hanqiuguan: { dz: 12 },
+};
 
 const matStone = new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 });
 const matWall = new THREE.MeshStandardMaterial({ color: 0xe9e2d0, roughness: 0.95 });
@@ -115,7 +145,10 @@ function makeLabel(name) {
 }
 
 window.SCENES.scenes.forEach((s) => {
-  const { X, Z } = toWorld(s.x, s.y);
+  const base = toWorld(s.x, s.y);
+  const fix = LAYOUT_FIX[s.id] || {};
+  const X = base.X + (fix.dx || 0);
+  const Z = base.Z + (fix.dz || 0);
   const spec = classifyScene(s);
   const block = makeBlock(spec);
   block.position.set(X, 0, Z);

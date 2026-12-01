@@ -241,7 +241,7 @@ function makePaifang(scale = 1) {
 /* 标准院落：宫门 + 正殿 + 后殿 + 东西配殿 + 游廊 + 院墙 */
 export function createCourtyard(spec = {}) {
   const g = new THREE.Group();
-  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, doubleEave = false } = spec;
+  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, doubleEave = false, threeDeep = false } = spec;
 
   const main = createHall({ bays, roofMat, wallMat, doubleEave });
   main.position.set(0, 0, -2);
@@ -251,6 +251,13 @@ export function createCourtyard(spec = {}) {
   const rear = createHall({ bays: bays - 1, depth: 4, wallH: 2.6, roofH: 1.5, roofMat, wallMat, columns: false });
   rear.position.set(0, 0, -6.5);
   g.add(rear);
+
+  // 三进寝宫大岛：再北一进后殿
+  if (threeDeep) {
+    const rear2 = createHall({ bays: bays - 1, depth: 4, wallH: 2.6, roofH: 1.5, roofMat, wallMat, columns: false });
+    rear2.position.set(0, 0, -10.5);
+    g.add(rear2);
+  }
 
   // 东西配殿（朝内）
   const sideL = createHall({ bays: 3, depth: 4, wallH: 2.6, roofH: 1.6, roofMat, wallMat, columns: false });
@@ -598,6 +605,9 @@ export function makeRock(s = 1) {
 
 /* 显式专属形制覆盖（按景点 id） */
 const ID_OVERRIDES = {
+  jiuzhou:        { bays: 7, threeDeep: true },                 // 九洲清晏：中轴三进大殿，主殿七楹
+  shangaoshuichang:{ bays: 9 },                                 // 山高水长楼：上下各九间两层楼
+  louyuekaiyun:   { roofMat: M.roofBr },                        // 镂月开云：二色琉璃瓦
   hongciyonghu:   { variant: 'memorial', bays: 9,  roofMat: M.roofY },
   anyougong:      { variant: 'memorial', bays: 9,  roofMat: M.roofY },
   wenyuange:      { variant: 'library' },
@@ -658,7 +668,7 @@ export function classifyScene(scene) {
   else if (/寝宫|堂/.test(cat)) bays = 5;
   else if (/书院|书屋|书斋|馆/.test(cat)) bays = 4;
 
-  return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, watersidePavilion: /亭|榭/.test(text) };
+  return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, threeDeep: !!override.threeDeep, watersidePavilion: /亭|榭/.test(text) };
 }
 
 /* 主入口：按规格生成建筑组 */

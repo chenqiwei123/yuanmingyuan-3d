@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=4';
+import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=6';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -54,6 +54,21 @@ function toWorld(x, y) {
   return { X: (x - 535) * 0.28, Z: (y - 415) * 0.28 };
 }
 
+/* 布局校正：非同一组群、原始点位过窄的殿宇做小幅径向外推（世界坐标偏移）。
+   同一连续序列（西洋楼轴线、含经堂-淳化轩、法慧-宝相、线法序列）保留紧邻。 */
+const LAYOUT_FIX = {
+  yuyueyuanfei:  { dz: -6 },   // 鱼跃鸢飞：最北面，北推
+  xifengxiuse:    { dz: 3 },    // 西峰秀色：南移，与鱼跃鸢飞拉开（舍卫城北部组团，紧邻属组群）
+  huifangshuyuan:{ dx: -3 },    // 汇芳书院：西移
+  wenyuange:     { dx: 3 },    // 文源阁：东移，与汇芳书院错开
+  ritianlinyu:    { dz: -3 },   // 日天琳宇：北移
+  tongleyuan:    { dz: 3 },    // 同乐园：南移，与日天琳宇拉开
+  zuoshilinliu:  { dx: 5 },   // 坐石临流：东偏出城垣，舍卫城佛城居中
+  louyuekaiyun:  { dx: 7 },   // 镂月开云：后湖东南岸，东移出湖心
+  kuorandagong:  { dx: -6, dz: -6 }, // 廓然大公：圆明园北部大池组团，北出福海
+  hanqiuguan:    { dz: 12 }   // 涵秋馆：绮春湖南岸临水馆舍，移出湖心
+};
+
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(280, 240),
@@ -86,9 +101,10 @@ function water(x, z, r, sx = 1, sz = 1) {
   w.scale.set(sx, sz, 1);
   scene.add(w);
 }
-water(-18, 6, 26, 1.25, 0.9);    // 后湖
-water(40, -40, 20, 1.2, 0.9);    // 福海水面
-water(58, 48, 16, 1.3, 0.8);     // 绮春湖面
+water(-60, 0, 15, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
+water(-4, -30, 23, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
+water(46, -43, 13, 1.2, 1.0);     // 长春园西湖（海岳开襟圆形台基）
+water(62, 36, 15, 1.35, 0.85);    // 绮春湖面（凤麟洲等水洲）
 
 /* ---------- 真实 glb 模型 ---------- */
 const draco = new DRACOLoader();
@@ -143,7 +159,10 @@ function makeLabelSprite(name) {
 }
 
 SCENES.forEach((s) => {
-  const { X, Z } = toWorld(s.x, s.y);
+  const base = toWorld(s.x, s.y);
+  const fix = LAYOUT_FIX[s.id] || {};
+  const X = base.X + (fix.dx || 0);
+  const Z = base.Z + (fix.dz || 0);
   spotPos[s.id] = { X, Z };
 
   // 两个 glb 已单独加载，其余生成程序化建筑
@@ -169,17 +188,57 @@ SCENES.forEach((s) => {
   hotTargets.push(hit);
 });
 
-/* ---------- 植被与山石点缀（避开点位） ---------- */
-const treeKinds = ['pine', 'willow', 'plane'];
-for (let i = 0; i < 90; i++) {
+/* ---------- 植被与山石（按水岸 / 寺院 / 村落分区配植，避让建筑） ---------- */
+const waterBodies = [
+  { x: -60, z: 0, r: 15, sx: 1.3, sz: 1.0 },
+  { x: -4, z: -30, r: 23, sx: 1.25, sz: 1.0 },
+  { x: 46, z: -43, r: 13, sx: 1.2, sz: 1.0 },
+  { x: 62, z: 36, r: 15, sx: 1.35, sz: 0.85 }
+];
+function nearSpot(x, z, pad = 6) {
+  return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
+}
+// 背景杂树
+for (let i = 0; i < 70; i++) {
   const x = (Math.random() - 0.5) * 240;
   const z = (Math.random() - 0.5) * 200;
-  const near = Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < 7);
-  if (near) continue;
-  const t = makeTree(treeKinds[i % 3], 0.7 + Math.random() * 0.7);
+  if (nearSpot(x, z, 6)) continue;
+  const t = makeTree(['pine', 'plane'][i % 2], 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
   scene.add(t);
 }
+// 水岸垂柳环
+waterBodies.forEach((wb) => {
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
+    const rr = wb.r * 1.12;
+    const x = wb.x + Math.cos(a) * rr * wb.sx;
+    const z = wb.z + Math.sin(a) * rr * wb.sz;
+    if (nearSpot(x, z, 4)) continue;
+    const t = makeTree('willow', 0.8 + Math.random() * 0.4);
+    t.position.set(x, 0, z);
+    scene.add(t);
+  }
+});
+// 点位配树：寺/庙松柏，村/山杂树，临水垂柳
+SCENES.forEach((s) => {
+  const p = spotPos[s.id];
+  const sp = classifyScene(s);
+  let kind = 'pine';
+  if (['village', 'mountain', 'garden'].includes(sp.variant)) kind = 'plane';
+  else if (sp.variant === 'waterside' || sp.variant === 'island') kind = 'willow';
+  else if (['temple', 'memorial'].includes(sp.variant)) kind = 'pine';
+  const ang = Math.random() * Math.PI * 2;
+  const off = 5 + Math.random() * 2;
+  const x = p.X + Math.cos(ang) * off;
+  const z = p.Z + Math.sin(ang) * off;
+  if (!nearSpot(x, z, 3)) {
+    const t = makeTree(kind, 0.6 + Math.random() * 0.4);
+    t.position.set(x, 0, z);
+    scene.add(t);
+  }
+});
 for (let i = 0; i < 26; i++) {
   const r = makeRock(0.6 + Math.random() * 0.9);
   r.position.set((Math.random() - 0.5) * 220, 0.3, (Math.random() - 0.5) * 180);
@@ -353,7 +412,7 @@ function animate() {
   if (!walk.active) {
     labelMeta.forEach(({ sprite, X, Z }) => {
       const d = Math.hypot(camera.position.x - X, camera.position.z - Z);
-      sprite.visible = d > 16;
+      sprite.visible = d > 18;
     });
   }
   renderer.render(scene, camera);
