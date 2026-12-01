@@ -19,7 +19,13 @@
         '<div class="role"></div>' +
         '<p class="desc"></p>' +
         '<div class="evidence"></div>' +
-        '<img class="ref-img" alt="复原参考图" />';
+        '<img class="ref-img" alt="复原参考图" />' +
+        '<div class="d3" hidden>' +
+        '  <div class="d3-head"><span class="d3-title">三维底稿</span><span class="d3-tool"></span></div>' +
+        '  <img class="d3-hero" alt="三维模型渲染图" />' +
+        '  <div class="d3-views"></div>' +
+        '  <p class="d3-basis"></p>' +
+        '</div>';
       document.body.appendChild(panel);
       panel.querySelector(".close").addEventListener("click", closePanel);
     }
@@ -42,6 +48,23 @@
       img.style.display = "block";
     } else {
       img.style.display = "none";
+    }
+    const d3 = panel.querySelector(".d3");
+    const m3 = scene.model3d;
+    if (d3 && m3 && (m3.hero || (m3.views && m3.views.length))) {
+      d3.hidden = false;
+      const hero = d3.querySelector(".d3-hero");
+      if (m3.hero) { hero.src = m3.hero; hero.style.display = "block"; } else { hero.style.display = "none"; }
+      d3.querySelector(".d3-tool").textContent = m3.tool ? m3.tool : "";
+      const viewsBox = d3.querySelector(".d3-views");
+      const labels = ["正立面", "侧面", "斜俯视"];
+      viewsBox.innerHTML = (m3.views || []).map((v, i) =>
+        '<a class="d3-view" href="' + v + '" target="_blank" rel="noopener" title="' + (labels[i] || ("图 " + (i + 1))) + '">' +
+        '<img src="' + v + '" alt="' + (labels[i] || "") + '" /><span>' + (labels[i] || ("图 " + (i + 1))) + '</span></a>'
+      ).join("");
+      d3.querySelector(".d3-basis").textContent = m3.basis ? "建模依据：" + m3.basis : "";
+    } else if (d3) {
+      d3.hidden = true;
     }
     panel.classList.add("open");
   }
