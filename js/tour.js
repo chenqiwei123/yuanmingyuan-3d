@@ -2,12 +2,37 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './buildings.js?v=15';
+import { makePerson, animatePerson } from './buildings.js?v=16';
 
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
+
+/* ---------- 碰撞阻挡：建筑 AABB / 树木圆 / 湖体椭圆；移动分轴回退 ---------- */
+const colliders = [];
+const PLAYER_R = 0.45;
+function addBox(obj, pad = 0.25) {
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  colliders.push({ kind: 'box', minX: box.min.x - pad, maxX: box.max.x + pad, minZ: box.min.z - pad, maxZ: box.max.z + pad });
+}
+function addCircle(x, z, r) { colliders.push({ kind: 'circle', x, z, r }); }
+function addEllipse(x, z, rx, rz) { colliders.push({ kind: 'ellipse', x, z, rx, rz }); }
+function blocked(x, z) {
+  for (const c of colliders) {
+    if (c.kind === 'box') {
+      if (x > c.minX - PLAYER_R && x < c.maxX + PLAYER_R && z > c.minZ - PLAYER_R && z < c.maxZ + PLAYER_R) return true;
+    } else if (c.kind === 'circle') {
+      const dx = x - c.x, dz = z - c.z, rr = c.r + PLAYER_R;
+      if (dx * dx + dz * dz < rr * rr) return true;
+    } else {
+      const ex = (x - c.x) / (c.rx + PLAYER_R), ez = (z - c.z) / (c.rz + PLAYER_R);
+      if (ex * ex + ez * ez < 1) return true;
+    }
+  }
+  return false;
+}
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -43,7 +68,7 @@ let pitch = 0.35;
 let dragging = false;
 let lastX = 0, lastY = 0;
 
-const player = makePerson('guest');
+const player = makePerson('nezha');
 player.visible = false;
 scene.add(player);
 const playerState = {
@@ -105,9 +130,11 @@ function updateWalk(dt) {
 
   const sprint = keys['shift'] && !st.prone;
   const speed = st.prone ? 3.5 : sprint ? walk.runSpeed : walk.speed;
-  st.pos.addScaledVector(move, speed * dt);
-  st.pos.x = Math.max(-130, Math.min(130, st.pos.x));
-  st.pos.z = Math.max(-130, Math.min(130, st.pos.z));
+  const dx = move.x * speed * dt, dz = move.z * speed * dt;
+  const nx = Math.max(-130, Math.min(130, st.pos.x + dx));
+  if (!blocked(nx, st.pos.z)) st.pos.x = nx;
+  const nz = Math.max(-130, Math.min(130, st.pos.z + dz));
+  if (!blocked(st.pos.x, nz)) st.pos.z = nz;
 
   if (!st.grounded || st.pos.y > 0) {
     st.vy -= 18 * dt;
@@ -150,7 +177,9 @@ function setWalkMode(on) {
   if (on) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
-    playerState.pos.set(camera.position.x + dir.x * 3, 0, camera.position.z + dir.z * 3);
+    let px = camera.position.x + dir.x * 3, pz = camera.position.z + dir.z * 3;
+    if (blocked(px, pz)) { px = camera.position.x; pz = camera.position.z; }
+    playerState.pos.set(px, 0, pz);
     playerState.vy = 0; playerState.grounded = true; playerState.prone = false;
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
@@ -188,6 +217,7 @@ const lake = new THREE.Mesh(
 lake.rotation.x = -Math.PI / 2;
 lake.position.set(-22, 0.03, 48);
 scene.add(lake);
+addEllipse(-22, 48, 34, 34);
 
 /* 线法松（简化锥形树）点缀 */
 const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.9 });
@@ -205,6 +235,7 @@ for (let i = 0; i < 26; i++) {
   pine.scale.setScalar(0.8 + Math.random() * 0.8);
   pine.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(pine);
+  addCircle(pine.position.x, pine.position.z, 0.5 * pine.scale.x);
 }
 
 /* ---------- 真实 glb 模型 ---------- */
@@ -217,6 +248,7 @@ function loadModel(url, x, z) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
     scene.add(obj);
+    addBox(obj, 0.3);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
@@ -266,6 +298,7 @@ placeholders.forEach(([id, x, z, color]) => {
   const p = makePlaceholder(color);
   p.position.set(x, 0, z);
   scene.add(p);
+  addBox(p, 0.2);
 });
 
 /* ---------- 热点标记 ---------- */
