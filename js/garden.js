@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene } from './buildings.js?v=11';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene } from './buildings.js?v=12';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
