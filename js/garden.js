@@ -100,6 +100,20 @@ function addBox(obj, pad = 0.25) {
   const box = new THREE.Box3().setFromObject(obj);
   colliders.push({ kind: 'box', minX: box.min.x - pad, maxX: box.max.x + pad, minZ: box.min.z - pad, maxZ: box.max.z + pad });
 }
+// 将模型按目标高度等比缩放，底部接地、水平居中（用于坐标被归一化的 AI 生成 GLB）
+function normalizeToHeight(obj, targetH) {
+  obj.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const s = targetH / (size.y || 1);
+  obj.scale.multiplyScalar(s);
+  obj.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(obj);
+  const c = box.getCenter(new THREE.Vector3());
+  obj.position.x -= c.x;
+  obj.position.z -= c.z;
+  obj.position.y -= box.min.y;
+}
 function addCircle(x, z, r) { colliders.push({ kind: 'circle', x, z, r }); }
 function addEllipse(x, z, rx, rz) { colliders.push({ kind: 'ellipse', x, z, rx, rz }); }
 function blocked(x, z) {
@@ -140,11 +154,12 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
 const mixers = [];
 
-function loadModel(id, url) {
+function loadModel(id, url, targetHeight) {
   const s = byId(id);
   const { X, Z } = toWorld(s.x, s.y);
   gltfLoader.load(url, (gltf) => {
     const obj = gltf.scene;
+    if (targetHeight) normalizeToHeight(obj, targetHeight);
     obj.position.set(X, 0, Z);
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
@@ -156,7 +171,7 @@ function loadModel(id, url) {
     }
   });
 }
-loadModel('haiyantang', 'assets/models/haiyantang.glb');
+loadModel('haiyantang', 'assets/models/haiyantang.glb', 12);
 loadModel('xieqiqu', 'assets/models/xieqiqu.glb');
 
 /* ---------- 其余景点：程序化建筑 ---------- */
