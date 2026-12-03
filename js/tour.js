@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson } from './buildings.js?v=12';
+import { makePerson, animatePerson } from './buildings.js?v=15';
 
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
@@ -79,18 +79,13 @@ window.addEventListener('pointermove', (e) => {
 
 function applyPose(g, pose) {
   g.rotation.x = 0;
+  g.scale.set(1, 1, 1);
+  g.position.y = 0;
   if (pose === 'crouch') {
     g.scale.set(1, 0.72, 1);
   } else if (pose === 'prone') {
-    g.scale.set(1, 1, 1);
     g.rotation.x = Math.PI / 2;
     g.position.y = 0.22;
-  } else if (pose === 'run') {
-    g.scale.set(1, 1, 1);
-    g.rotation.x = 0.12;
-    g.position.y = Math.abs(Math.sin(performance.now() * 0.012)) * 0.06;
-  } else {
-    g.scale.set(1, 1, 1);
   }
 }
 
@@ -130,6 +125,8 @@ function updateWalk(dt) {
   if (moving) player.rotation.y = Math.atan2(move.x, move.z);
   player.position.copy(st.pos);
   applyPose(player, st.pose);
+  st.t = (st.t || 0) + dt;
+  animatePerson(player, st.pose, st.t);
 
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crouch' ? 1.2 : 1.7;
   const camDist = st.pose === 'prone' ? 3.2 : 4.2;
@@ -427,7 +424,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, getYaw: () => yaw, getDragging: () => dragging };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, getYaw: () => yaw, getDragging: () => dragging };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
