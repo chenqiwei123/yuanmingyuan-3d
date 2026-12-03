@@ -713,43 +713,120 @@ const ROBE = {
   guest: M.robeGuest
 };
 
+const EYE_MAT = new THREE.MeshStandardMaterial({ color: 0x1c1712, roughness: 0.4 });
+
 export function makePerson(role = 'guest') {
   const g = new THREE.Group();
   const robe = ROBE[role] || M.robeGuest;
+
+  // 躯干节点（呼吸 / 起伏 / 摇摆由动画驱动）
+  const body = new THREE.Group();
+  g.add(body);
+
   // 袍身（上窄下宽）
-  const body = cyl(0.2, 0.3, 1.25, robe, 0, 0.625, 0, g, 10);
+  cyl(0.2, 0.3, 1.25, robe, 0, 0.625, 0, body, 10);
   // 下摆暗边
-  cyl(0.3, 0.3, 0.12, M.woodDk, 0, 0.06, 0, g, 10);
-  // 双臂（贴身两侧短筒）
+  cyl(0.3, 0.3, 0.12, M.woodDk, 0, 0.06, 0, body, 10);
+
+  // 手臂：肩部 pivot，便于前后摆臂
+  function makeArm(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.24, 1.12, 0);
+    body.add(pivot);
+    const arm = cyl(0.07, 0.08, 0.7, robe, 0, -0.32, 0, pivot, 8);
+    arm.rotation.z = side * 0.12;
+    return pivot;
+  }
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+
+  // 头部节点（可转头 / 点头）
+  const head = new THREE.Group();
+  head.position.set(0, 1.36, 0);
+  body.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), M.skin);
+  head.add(skull);
+  // 双眼（朝前 +Z，灵动神态）
   [-1, 1].forEach((s) => {
-    const arm = cyl(0.07, 0.08, 0.7, robe, s * 0.26, 0.85, 0, g, 8);
-    arm.rotation.z = s * 0.18;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), EYE_MAT);
+    eye.position.set(s * 0.07, 0.02, 0.155);
+    head.add(eye);
   });
-  // 头
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), M.skin);
-  head.position.y = 1.45;
-  g.add(head);
-  // 冠帽
+
+  // 冠帽 / 旗头
   if (role === 'lady') {
-    // 旗头：横板 + 两朵绒花
-    box(0.42, 0.06, 0.16, M.hat, 0, 1.62, 0, g);
+    box(0.42, 0.06, 0.16, M.hat, 0, 0.2, 0, head);
     [-1, 1].forEach((s) => {
       const flower = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), M.blossom);
-      flower.position.set(s * 0.18, 1.66, 0);
-      g.add(flower);
+      flower.position.set(s * 0.18, 0.24, 0);
+      head.add(flower);
     });
   } else {
-    const hat = cyl(0.17, 0.2, 0.16, M.hat, 0, 1.6, 0, g, 10);
+    cyl(0.17, 0.2, 0.16, M.hat, 0, 0.17, 0, head, 10);
     if (role === 'official') {
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), M.gold);
-      bead.position.y = 1.72;
-      g.add(bead);
+      bead.position.y = 0.29;
+      head.add(bead);
     }
   }
+
   g.scale.setScalar(0.95);
   g.userData.isPerson = true;
   g.userData.role = role;
+  g.userData.parts = { body, head, armL, armR };
   return shadowify(g);
+}
+
+/* 角色部件级动画：按姿态与时间驱动摆臂、呼吸、头部与躯干起伏。
+   g 须由 makePerson 生成并带 userData.parts；缺部件时安全跳过。 */
+export function animatePerson(g, pose, t) {
+  const p = g.userData && g.userData.parts;
+  if (!p) return;
+  const { body, head, armL, armR } = p;
+  body.rotation.set(0, 0, 0);
+  body.position.set(0, 0, 0);
+  body.scale.set(1, 1, 1);
+  head.rotation.set(0, 0, 0);
+  armL.rotation.set(0, 0, 0);
+  armR.rotation.set(0, 0, 0);
+
+  const breathe = Math.sin(t * 1.7);
+
+  if (pose === 'walk' || pose === 'run') {
+    const run = pose === 'run';
+    const freq = run ? 10.5 : 6.2;
+    const amp = run ? 0.85 : 0.5;
+    const ph = t * freq;
+    const sw = Math.sin(ph);
+    armL.rotation.x = sw * amp;
+    armR.rotation.x = -sw * amp;
+    body.position.y = Math.abs(Math.sin(ph)) * (run ? 0.08 : 0.05);
+    body.rotation.z = Math.sin(ph) * (run ? 0.05 : 0.035);
+    if (run) body.rotation.x = 0.14;
+    head.rotation.x = -Math.abs(Math.sin(ph)) * 0.05;
+  } else if (pose === 'crouch') {
+    body.scale.y = 0.78;
+    body.position.y = -0.08;
+    armL.rotation.x = 0.5;
+    armR.rotation.x = 0.5;
+    head.rotation.x = 0.12;
+  } else if (pose === 'jump') {
+    armL.rotation.x = -0.6;
+    armR.rotation.x = -0.6;
+    armL.rotation.z = 0.35;
+    armR.rotation.z = -0.35;
+    head.rotation.x = -0.1;
+  } else if (pose === 'prone') {
+    armL.rotation.x = 0.4;
+    armR.rotation.x = 0.4;
+  } else {
+    // 待机：呼吸起伏 + 头部张望 + 手臂微摆
+    body.position.y = breathe * 0.02;
+    head.rotation.y = Math.sin(t * 0.7) * 0.18;
+    head.rotation.x = Math.sin(t * 1.1) * 0.05;
+    armL.rotation.x = breathe * 0.06;
+    armR.rotation.x = -breathe * 0.06;
+  }
 }
 
 /* ============================================================================
