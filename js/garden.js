@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=15';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=16';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -92,6 +92,31 @@ patch(-40, -18, 110, 100, 0x55704a);   // 圆明园
 patch(58, -28, 80, 90, 0x6b6a4a);      // 长春园
 patch(24, 58, 90, 70, 0x6b5a44);       // 绮春园
 
+/* ---------- 碰撞阻挡：建筑 AABB / 树木岩石圆 / 水面椭圆；移动分轴回退，可贴墙滑动 ---------- */
+const colliders = [];
+const PLAYER_R = 0.45;
+function addBox(obj, pad = 0.25) {
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  colliders.push({ kind: 'box', minX: box.min.x - pad, maxX: box.max.x + pad, minZ: box.min.z - pad, maxZ: box.max.z + pad });
+}
+function addCircle(x, z, r) { colliders.push({ kind: 'circle', x, z, r }); }
+function addEllipse(x, z, rx, rz) { colliders.push({ kind: 'ellipse', x, z, rx, rz }); }
+function blocked(x, z) {
+  for (const c of colliders) {
+    if (c.kind === 'box') {
+      if (x > c.minX - PLAYER_R && x < c.maxX + PLAYER_R && z > c.minZ - PLAYER_R && z < c.maxZ + PLAYER_R) return true;
+    } else if (c.kind === 'circle') {
+      const dx = x - c.x, dz = z - c.z, rr = c.r + PLAYER_R;
+      if (dx * dx + dz * dz < rr * rr) return true;
+    } else {
+      const ex = (x - c.x) / (c.rx + PLAYER_R), ez = (z - c.z) / (c.rz + PLAYER_R);
+      if (ex * ex + ez * ez < 1) return true;
+    }
+  }
+  return false;
+}
+
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
@@ -101,6 +126,7 @@ function water(x, z, r, sx = 1, sz = 1) {
   w.position.set(x, 0.04, z);
   w.scale.set(sx, sz, 1);
   scene.add(w);
+  addEllipse(x, z, r * sx, r * sz);
 }
 water(-60, 0, 13, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
 water(-4, -30, 20, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
@@ -122,6 +148,7 @@ function loadModel(id, url) {
     obj.position.set(X, 0, Z);
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
+    addBox(obj, 0.3);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((c) => mixer.clipAction(c).play());
@@ -171,6 +198,7 @@ SCENES.forEach((s) => {
     const b = buildBuilding(s);
     b.position.set(X, 0, Z);
     scene.add(b);
+    addBox(b, 0.2);
   }
 
   // 热点标签 + 拾取体
@@ -208,6 +236,7 @@ for (let i = 0; i < 70; i++) {
   const t = makeTree(kind, 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
   scene.add(t);
+  addCircle(x, z, 0.45 * t.scale.x);
 }
 // 水岸垂柳环
 waterBodies.forEach((wb) => {
@@ -221,6 +250,7 @@ waterBodies.forEach((wb) => {
     const t = makeTree('willow', 0.8 + Math.random() * 0.4);
     t.position.set(x, 0, z);
     scene.add(t);
+    addCircle(x, z, 0.45 * t.scale.x);
   }
 });
 // 点位配树：寺/庙松柏，村/山杂树，临水垂柳
@@ -239,12 +269,14 @@ SCENES.forEach((s) => {
     const t = makeTree(kind, 0.6 + Math.random() * 0.4);
     t.position.set(x, 0, z);
     scene.add(t);
+    addCircle(x, z, 0.45 * t.scale.x);
   }
 });
 for (let i = 0; i < 26; i++) {
   const r = makeRock(0.6 + Math.random() * 0.9);
   r.position.set((Math.random() - 0.5) * 220, 0.3, (Math.random() - 0.5) * 180);
   scene.add(r);
+  addCircle(r.position.x, r.position.z, 0.7 * r.scale.x);
 }
 
 /* ---------- 清代人物 NPC（院内/岸畔，不入水） ---------- */
@@ -291,7 +323,7 @@ let dragging = false;
 let lastX = 0, lastY = 0;
 
 // 玩家角色 avatar（行走漫游时代表操控者）
-const player = makePerson('guest');
+const player = makePerson('nezha');
 player.visible = false;
 scene.add(player);
 const playerState = {
@@ -354,9 +386,11 @@ function updateWalk(dt) {
 
   const sprint = keys['shift'] && !st.prone;
   const speed = st.prone ? 3.5 : sprint ? walk.runSpeed : walk.speed;
-  st.pos.addScaledVector(move, speed * dt);
-  st.pos.x = Math.max(-118, Math.min(118, st.pos.x));
-  st.pos.z = Math.max(-95, Math.min(95, st.pos.z));
+  const dx = move.x * speed * dt, dz = move.z * speed * dt;
+  const nx = Math.max(-118, Math.min(118, st.pos.x + dx));
+  if (!blocked(nx, st.pos.z)) st.pos.x = nx;
+  const nz = Math.max(-95, Math.min(95, st.pos.z + dz));
+  if (!blocked(st.pos.x, nz)) st.pos.z = nz;
 
   // 跳跃重力与落地
   if (!st.grounded || st.pos.y > 0) {
@@ -403,7 +437,9 @@ function setWalkMode(on) {
   if (on) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
-    playerState.pos.set(camera.position.x + dir.x * 3, 0, camera.position.z + dir.z * 3);
+    let px = camera.position.x + dir.x * 3, pz = camera.position.z + dir.z * 3;
+    if (blocked(px, pz)) { px = camera.position.x; pz = camera.position.z; }
+    playerState.pos.set(px, 0, pz);
     playerState.vy = 0; playerState.grounded = true; playerState.prone = false;
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
