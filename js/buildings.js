@@ -78,6 +78,19 @@ function railRun(parent, x1, z1, x2, z2, y, mat) {
   }
 }
 
+/* 两点连线细杆（戗脊/垂脊用）：圆柱沿方向对齐 */
+function strut(parent, x1, y1, z1, x2, y2, z2, r, mat) {
+  const a = new THREE.Vector3(x1, y1, z1);
+  const b = new THREE.Vector3(x2, y2, z2);
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  const dir = b.clone().sub(a).normalize();
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  parent.add(m);
+  return m;
+}
+
 /* ---------- 四坡 / 歇山式屋顶几何（底面矩形 + 顶部一条正脊） ---------- */
 function hipRoofGeo(w, d, h, ridge) {
   const A = [-w / 2, 0, -d / 2], B = [w / 2, 0, -d / 2];
@@ -166,6 +179,16 @@ export function createHall(opts = {}) {
   [-1, 1].forEach((s) => {
     box(0.1, wallH * 0.45, d * 0.3, M.wood, s * (w / 2 - 0.02), plinthH + wallH * 0.4, 0, g);
   });
+  // 格扇棂条：门板中梃横闩 + 槛窗竖棂绦环（贴于贴面外侧，消除整块贴面感）
+  const doorW = w * 0.24, doorH = wallH * 0.66, doorY = plinthH + wallH * 0.4;
+  const zf = (d - 1.2) / 2 + 0.08;
+  box(0.06, doorH, 0.06, M.wood, 0, doorY, zf, g);                       // 门板中缝竖梃
+  [-1, 1].forEach((s) => box(doorW, 0.06, 0.06, M.wood, 0, doorY + s * doorH * 0.25, zf, g)); // 上下横闩
+  [-1, 1].forEach((s) => {
+    const cw = w * 0.2, ch = wallH * 0.5, cy = plinthH + wallH * 0.38, cx = s * w * 0.28;
+    [-1, 1].forEach((v) => box(0.05, ch, 0.05, M.woodDk, cx + v * cw * 0.22, cy, zf, g));   // 竖棂
+    box(cw, 0.05, 0.05, M.woodDk, cx, cy, zf, g);                        // 横绦环
+  });
   // 青绿梁枋（檐下彩画带）+ 檐口板
   box(w + 0.5, 0.22, d + 0.5, M.teal, 0, plinthH + wallH - 0.12, 0, g);
   box(w + 1.2, 0.1, d + 1.2, M.stone, 0, plinthH + wallH - 0.02, 0, g);
@@ -192,6 +215,13 @@ export function createHall(opts = {}) {
     const ridgeMat = (roofMat === M.roofY || roofMat === M.roofGr || roofMat === M.roofB) ? M.gold : roofMat;
     box(w * 0.5, 0.18, 0.22, ridgeMat, 0, plinthH + wallH + roofH, 0, g);
     [-1, 1].forEach((s) => box(0.18, 0.34, 0.26, ridgeMat, s * w * 0.25, plinthH + wallH + roofH + 0.1, 0, g));
+    // 四条戗脊：正脊两端斜连同侧檐角
+    const hw = (w + 1.4) / 2, hd = (d + 1.4) / 2, rg = w * 0.5;
+    const yE = plinthH + wallH, yR = yE + roofH;
+    strut(g, -rg / 2, yR, 0, -hw, yE, -hd, 0.07, ridgeMat);
+    strut(g, -rg / 2, yR, 0, -hw, yE,  hd, 0.07, ridgeMat);
+    strut(g,  rg / 2, yR, 0,  hw, yE, -hd, 0.07, ridgeMat);
+    strut(g,  rg / 2, yR, 0,  hw, yE,  hd, 0.07, ridgeMat);
   }
 
   g.scale.setScalar(scale);
