@@ -55,11 +55,27 @@ function box(w, h, d, mat, x, y, z, parent) {
   if (parent) parent.add(m);
   return m;
 }
-function cyl(r1, r2, h, mat, x, y, z, parent, seg = 8) {
+function cyl(r1, r2, h, mat, x, y, z, parent, seg = 12) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat);
   m.position.set(x, y, z);
   if (parent) parent.add(m);
   return m;
+}
+
+/* 一段台明石栏杆：望柱 + 栏板，沿 (x1,z1)->(x2,z2) 直线铺设 */
+function railRun(parent, x1, z1, x2, z2, y, mat) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  const n = Math.max(1, Math.round(len / 1.3));
+  const ang = Math.atan2(z2 - z1, x2 - x1);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    box(0.18, 0.7, 0.18, mat, x1 + (x2 - x1) * t, y + 0.35, z1 + (z2 - z1) * t, parent);
+  }
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const slab = box(len / n - 0.18, 0.42, 0.12, mat, x1 + (x2 - x1) * t, y + 0.3, z1 + (z2 - z1) * t, parent);
+    slab.rotation.y = -ang;
+  }
 }
 
 /* ---------- 四坡 / 歇山式屋顶几何（底面矩形 + 顶部一条正脊） ---------- */
@@ -117,6 +133,15 @@ export function createHall(opts = {}) {
     // 正面两级台阶
     box(3.2, 0.28, 1.1, M.stone, 0, 0.14, d / 2 + 0.9, g);
     box(2.4, 0.28, 0.8, M.stone, 0, 0.42, d / 2 + 0.55, g);
+    // 台明四周石栏杆（正面留台阶口）
+    if (columns) {
+      const RW = (w + 1.2) / 2, RD = (d + 1.2) / 2;
+      railRun(g, -RW, RD, -1.6, RD, plinthH, M.stone);
+      railRun(g, 1.6, RD, RW, RD, plinthH, M.stone);
+      railRun(g, -RW, -RD, RW, -RD, plinthH, M.stone);
+      railRun(g, -RW, -RD, -RW, RD, plinthH, M.stone);
+      railRun(g, RW, -RD, RW, RD, plinthH, M.stone);
+    }
   }
 
   // 殿身墙
@@ -143,7 +168,7 @@ export function createHall(opts = {}) {
   });
   // 青绿梁枋（檐下彩画带）+ 檐口板
   box(w + 0.5, 0.22, d + 0.5, M.teal, 0, plinthH + wallH - 0.12, 0, g);
-  box(w + 0.5, 0.1, d + 0.5, M.stone, 0, plinthH + wallH - 0.02, 0, g);
+  box(w + 1.2, 0.1, d + 1.2, M.stone, 0, plinthH + wallH - 0.02, 0, g);
 
   // 重檐：墙身中部一圈披檐
   if (doubleEave) {
