@@ -714,9 +714,76 @@ const ROBE = {
 };
 
 const EYE_MAT = new THREE.MeshStandardMaterial({ color: 0x1c1712, roughness: 0.4 });
+const HAIR_MAT = new THREE.MeshStandardMaterial({ color: 0x1c1714, roughness: 0.7 });
+const EYE_WHITE_MAT = new THREE.MeshStandardMaterial({ color: 0xf3ead9, roughness: 0.5 });
+const NEZHA_RED = new THREE.MeshStandardMaterial({ color: 0xd63a2a, roughness: 0.85 });
+const NEZHA_ORANGE = new THREE.MeshStandardMaterial({ color: 0xe8872a, roughness: 0.85 });
+
+/* 哪吒式童子化身：双丸子总角、大眼、红绫橙裳、金乾坤圈；部件结构与通用角色一致，可复用 animatePerson。 */
+function buildNezha(g) {
+  const body = new THREE.Group();
+  g.add(body);
+
+  // 童子短衣：红上衣 + 橙下裳
+  cyl(0.18, 0.22, 0.55, NEZHA_RED, 0, 0.55, 0, body, 10);
+  cyl(0.2, 0.26, 0.45, NEZHA_ORANGE, 0, 0.28, 0, body, 10);
+  // 乾坤圈（腰际金环）
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 20), M.gold);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.5;
+  body.add(ring);
+
+  // 手臂：肩部 pivot，前后摆臂
+  function makeArm(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.22, 0.78, 0);
+    body.add(pivot);
+    const arm = cyl(0.06, 0.07, 0.55, NEZHA_RED, 0, -0.27, 0, pivot, 8);
+    arm.rotation.z = side * 0.12;
+    return pivot;
+  }
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+
+  // 头部节点（可转头 / 点头）
+  const head = new THREE.Group();
+  head.position.set(0, 1.02, 0);
+  body.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), M.skin);
+  head.add(skull);
+  // 大眼睛：眼白 + 前凸黑瞳
+  [-1, 1].forEach((s) => {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), EYE_WHITE_MAT);
+    w.position.set(s * 0.075, 0.02, 0.155);
+    head.add(w);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), EYE_MAT);
+    pupil.position.set(s * 0.075, 0.015, 0.19);
+    head.add(pupil);
+  });
+  // 双丸子总角 + 红绳
+  [-1, 1].forEach((s) => {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), HAIR_MAT);
+    bun.position.set(s * 0.16, 0.15, 0);
+    head.add(bun);
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.014, 6, 14), NEZHA_RED);
+    tie.position.set(s * 0.16, 0.15, 0);
+    tie.rotation.y = Math.PI / 2;
+    head.add(tie);
+  });
+  // 混天绫：身后红绸飘带
+  const sash = box(0.06, 0.7, 0.28, NEZHA_RED, 0, 0.6, -0.2, body);
+  sash.rotation.x = 0.3;
+
+  g.scale.setScalar(0.92);
+  g.userData.isPerson = true;
+  g.userData.role = 'nezha';
+  g.userData.parts = { body, head, armL, armR };
+  return shadowify(g);
+}
 
 export function makePerson(role = 'guest') {
   const g = new THREE.Group();
+  if (role === 'nezha') return buildNezha(g);
   const robe = ROBE[role] || M.robeGuest;
 
   // 躯干节点（呼吸 / 起伏 / 摇摆由动画驱动）
