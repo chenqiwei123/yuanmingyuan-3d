@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene } from './buildings.js?v=12';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=15';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -325,21 +325,16 @@ window.addEventListener('pointermove', (e) => {
   lastX = e.clientX; lastY = e.clientY;
 });
 
-/* 姿态近似：低模用整体缩放/倾转/起伏表现蹲、趴、跑、跳 */
+/* 外层整体姿态：蹲压缩、趴伏低；摆臂/呼吸/起伏由 animatePerson 部件驱动 */
 function applyPose(g, pose) {
   g.rotation.x = 0;
+  g.scale.set(1, 1, 1);
+  g.position.y = 0;
   if (pose === 'crouch') {
     g.scale.set(1, 0.72, 1);
   } else if (pose === 'prone') {
-    g.scale.set(1, 1, 1);
     g.rotation.x = Math.PI / 2;
     g.position.y = 0.22;
-  } else if (pose === 'run') {
-    g.scale.set(1, 1, 1);
-    g.rotation.x = 0.12;
-    g.position.y = Math.abs(Math.sin(performance.now() * 0.012)) * 0.06;
-  } else {
-    g.scale.set(1, 1, 1);
   }
 }
 
@@ -381,6 +376,8 @@ function updateWalk(dt) {
   if (moving) player.rotation.y = Math.atan2(move.x, move.z);
   player.position.copy(st.pos);
   applyPose(player, st.pose);
+  st.t = (st.t || 0) + dt;
+  animatePerson(player, st.pose, st.t);
 
   // 第三人称相机：绕角色后上方球坐标跟随，始终看向角色
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crouch' ? 1.2 : 1.7;
@@ -508,7 +505,7 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
