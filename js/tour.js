@@ -30,6 +30,7 @@ function normalizeToHeight(obj, targetH) {
   obj.position.x -= c.x;
   obj.position.z -= c.z;
   obj.position.y -= box.min.y;
+  return obj.position.y;
 }
 function addCircle(x, z, r) { colliders.push({ kind: 'circle', x, z, r }); }
 function addEllipse(x, z, rx, rz) { colliders.push({ kind: 'ellipse', x, z, rx, rz }); }
@@ -257,8 +258,8 @@ const mixers = [];
 function loadModel(url, x, z, targetHeight) {
   gltfLoader.load(url, (gltf) => {
     const obj = gltf.scene;
-    if (targetHeight) normalizeToHeight(obj, targetHeight);
-    obj.position.set(x, 0, z);
+    const groundY = targetHeight ? normalizeToHeight(obj, targetHeight) : 0;
+    obj.position.set(x, groundY, z);
     obj.traverse((o) => {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
