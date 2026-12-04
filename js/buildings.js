@@ -49,6 +49,26 @@ function shadowify(g) {
   return g;
 }
 
+/* 收集实体殿屋的行走阻挡 footprint（局部坐标）：只纳入标记 solid 的殿身，
+   台基/屋顶挑檐/配殿间隙/游廊/坊表/山石/驳岸/桥/田畦不进阻挡盒。 */
+function attachColliders(root) {
+  const list = [];
+  const pushSolid = (node, cx, cz) => {
+    if (node.userData && node.userData.solid && node.userData.footprint) {
+      const f = node.userData.footprint;
+      let w = f.w, d = f.d;
+      if (Math.abs(Math.sin(node.rotation.y)) > 0.5) { const t = w; w = d; d = t; }
+      list.push({ cx, cz, w, d });
+    }
+    for (const ch of node.children) pushSolid(ch, cx + ch.position.x, cz + ch.position.z);
+  };
+  if (root.userData && root.userData.solid && root.userData.footprint) {
+    list.push({ cx: 0, cz: 0, w: root.userData.footprint.w, d: root.userData.footprint.d });
+  }
+  for (const ch of root.children) pushSolid(ch, ch.position.x, ch.position.z);
+  root.userData.colliders = list;
+}
+
 function box(w, h, d, mat, x, y, z, parent) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
@@ -224,6 +244,8 @@ export function createHall(opts = {}) {
     strut(g,  rg / 2, yR, 0,  hw, yE,  hd, 0.07, ridgeMat);
   }
 
+  g.userData.solid = true;
+  g.userData.footprint = { w, d: Math.max(2, d - 1.2) };
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -351,6 +373,7 @@ export function createCourtyard(spec = {}) {
     g.add(corr);
   });
 
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -369,6 +392,7 @@ export function createPavilionComplex(spec = {}) {
     top.position.y = 8.0;
     g.add(top);
   }
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -389,6 +413,7 @@ export function createTempleComplex(spec = {}) {
   const pagoda = makePagoda(0.9);
   pagoda.position.set(5.5, 0, -1);
   g.add(pagoda);
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -408,6 +433,7 @@ export function createWatersideComplex(spec = {}) {
     hall.position.y = 0.3;
     g.add(hall);
   }
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -427,6 +453,7 @@ export function createVillage(spec = {}) {
   box(7.0, 0.06, 0.1, M.fence, 0, 0.7, 3.2, g);
   // 田畦（浅绿方格）
   for (let i = 0; i < 3; i++) box(1.6, 0.05, 1.2, M.plane, -2.4 + i * 2.4, 0.03, -3.2, g);
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -441,6 +468,7 @@ export function createMountain(spec = {}) {
   const xuan = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.5, columns: true, roofType: 'pyramid' });
   xuan.position.set(1.2, 0, 1.4);
   g.add(xuan);
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -462,6 +490,7 @@ export function createIsland(spec = {}) {
   bridge.position.set(-3.6, 0, 0);
   bridge.rotation.y = Math.PI / 2;
   g.add(bridge);
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -499,6 +528,7 @@ export function createFortress(spec = {}) {
   const front = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.4, columns: false });
   front.position.set(0, 0, -5);
   g.add(front);
+  attachColliders(g);
   g.scale.setScalar(spec.scale || 0.9);
   return shadowify(g);
 }
@@ -515,6 +545,7 @@ export function createCrossHall(spec = {}) {
     wing.position.set(x, 0.6, z);
     g.add(wing);
   });
+  attachColliders(g);
   g.scale.setScalar(spec.scale || 0.9);
   return shadowify(g);
 }
@@ -539,6 +570,7 @@ export function createTheatre(spec = {}) {
     corr.position.set(s * 5, 0, 1);
     g.add(corr);
   });
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -560,6 +592,7 @@ export function createLibrary(spec = {}) {
     corr.position.set(s * 4, 0, 0);
     g.add(corr);
   });
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -582,6 +615,7 @@ export function createMemorial(spec = {}) {
     hb.position.set(s * 6.5, 0, 5);
     g.add(hb);
   });
+  attachColliders(g);
   g.scale.setScalar(scale);
   return shadowify(g);
 }
@@ -639,6 +673,7 @@ export function createWesternComplex(spec = {}) {
   if (westSub === 'tower') {
     box(3.4, 1.4, 3.0, M.western, 0, 5.3, 0, g); // 顶部水箱方盒
   }
+  g.userData.colliders = [{ cx: 0, cz: 0, w: 8.6, d: 4.4 }];
   g.scale.setScalar(scale);
   return shadowify(g);
 }
