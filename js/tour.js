@@ -232,25 +232,55 @@ const lake = new THREE.Mesh(
 lake.rotation.x = -Math.PI / 2;
 lake.position.set(-22, 0.03, 48);
 scene.add(lake);
-addEllipse(-22, 48, 34, 34);
+addEllipse(-22, 48, 30, 30);
 
-/* 线法松（简化锥形树）点缀 */
+/* 建筑/模型落位：植被退距参照（只作避让，不改变考据布局） */
+const buildingSpots = [
+  { x: 0, z: 0, clear: 9 },          // 海晏堂
+  { x: -58, z: 12, clear: 9 },       // 谐奇趣
+  { x: -30, z: -16, clear: 7 },      // 养雀笼
+  { x: -15, z: 20, clear: 7 },       // 万花阵
+  { x: 22, z: -18, clear: 7 },       // 五竹亭
+  { x: 36, z: 12, clear: 7 },        // 方外观
+  { x: 50, z: -10, clear: 7 },       // 远瀛观
+  { x: 66, z: 4, clear: 7 },         // 大水法
+  { x: 66, z: 24, clear: 7 },        // 观水法
+  { x: -22, z: 46, clear: 7 },       // 海岳开襟
+];
+function nearBuilding(x, z) {
+  return buildingSpots.some((b) => Math.hypot(x - b.x, z - b.z) < b.clear);
+}
+function inLake(x, z) {
+  const ex = (x + 22) / 34, ez = (z - 48) / 34;
+  return ex * ex + ez * ez < 1;
+}
+
+/* 线法松：退离建筑立面与湖面，散布到外围空白带；树冠在上方，地面可穿行，不作行走阻挡 */
 const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.9 });
+const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x3a6345, roughness: 0.9 });
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 });
-for (let i = 0; i < 26; i++) {
-  const pine = new THREE.Group();
+function makePine(s, alt = false) {
+  const g = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.2, 6), trunkMat);
   trunk.position.y = 0.6;
-  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 7), pineMat);
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 7), alt ? pineMat2 : pineMat);
   crown.position.y = 2.6;
-  pine.add(trunk, crown);
+  g.add(trunk, crown);
+  g.scale.setScalar(s);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+let planted = 0, guard = 0;
+while (planted < 82 && guard < 700) {
+  guard++;
   const a = Math.random() * Math.PI * 2;
-  const r = 30 + Math.random() * 70;
-  pine.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-  pine.scale.setScalar(0.8 + Math.random() * 0.8);
-  pine.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const r = 20 + Math.random() * 95;
+  const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (nearBuilding(x, z) || inLake(x, z)) continue;
+  const pine = makePine(0.75 + Math.random() * 0.85, Math.random() < 0.4);
+  pine.position.set(x, 0, z);
   scene.add(pine);
-  addCircle(pine.position.x, pine.position.z, 0.5 * pine.scale.x);
+  planted++;
 }
 
 /* ---------- 真实 glb 模型 ---------- */
@@ -264,7 +294,7 @@ function loadModel(url, x, z, targetHeight) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
     scene.add(obj);
-    addBox(obj, 0.3);
+    addBox(obj, 0.15);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
@@ -314,7 +344,7 @@ placeholders.forEach(([id, x, z, color]) => {
   const p = makePlaceholder(color);
   p.position.set(x, 0, z);
   scene.add(p);
-  addBox(p, 0.2);
+  addBox(p, 0.12);
 });
 
 /* ---------- 热点标记 ---------- */
