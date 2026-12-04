@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=16';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=17';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -292,7 +292,7 @@ for (let i = 0; i < 26; i++) {
   addCircle(r.position.x, r.position.z, 0.7 * r.scale.x);
 }
 
-/* ---------- 清代人物 NPC（院内/岸畔，不入水） ---------- */
+/* ---------- 清代人物 NPC（管家 / 丫鬟 / 伙计 / 游人，沿街往返走动干活） ---------- */
 function inWater(x, z) {
   return waterBodies.some((w) => {
     const ex = (x - w.x) / (w.r * w.sx), ez = (z - w.z) / (w.r * w.sz);
@@ -300,32 +300,78 @@ function inWater(x, z) {
   });
 }
 function roleFor(sp) {
+  // 管家 official：正殿/祠堂；丫鬟 lady：临水/岛屿；伙计 attendant：寺院/村落；其余游人 guest
   if (sp.variant === 'memorial' || sp.variant === 'hall') return Math.random() < 0.5 ? 'official' : 'attendant';
   if (sp.variant === 'temple') return 'attendant';
-  if (sp.variant === 'waterside' || sp.variant === 'island') return Math.random() < 0.5 ? 'lady' : 'guest';
+  if (sp.variant === 'waterside' || sp.variant === 'island') return Math.random() < 0.6 ? 'lady' : 'guest';
+  if (['village', 'mountain', 'garden'].includes(sp.variant)) return Math.random() < 0.6 ? 'attendant' : 'guest';
   return 'guest';
 }
 const PEOPLE_SKIP_SUB = ['pond', 'hill', 'wall'];
+const npcs = [];
+
+function pickNpcTarget(home, r) {
+  for (let t = 0; t < 6; t++) {
+    const a = Math.random() * Math.PI * 2;
+    const rr = r * (0.4 + Math.random() * 0.6);
+    const x = home.X + Math.cos(a) * rr;
+    const z = home.Z + Math.sin(a) * rr;
+    if (!inWater(x, z) && !nearSpot(x, z, 1.6)) return { X: x, Z: z };
+  }
+  return { X: home.X, Z: home.Z };
+}
+
 SCENES.forEach((s) => {
   const p = spotPos[s.id];
   const sp = classifyScene(s);
   if (sp.variant === 'western' && PEOPLE_SKIP_SUB.includes(sp.westSub)) return;
   const crowd = ['memorial', 'theatre'].includes(sp.variant) ? 2 : 1;
+  const roam = ['village', 'mountain', 'garden'].includes(sp.variant) ? 6.5 : 4.5;
   for (let i = 0; i < crowd; i++) {
-    let x = p.X, z = p.Z, ok = false;
-    for (let t = 0; t < 4; t++) {
-      const a = Math.random() * Math.PI * 2;
-      const rr = 3.5 + Math.random() * 3;
-      const tx = p.X + Math.cos(a) * rr, tz = p.Z + Math.sin(a) * rr;
-      if (!inWater(tx, tz) && !nearSpot(tx, tz, 2.2)) { x = tx; z = tz; ok = true; break; }
-    }
-    if (!ok) continue;
+    const home = { X: p.X, Z: p.Z };
+    const start = pickNpcTarget(home, roam);
     const person = makePerson(roleFor(sp));
-    person.position.set(x, 0, z);
+    person.position.set(start.X, 0, start.Z);
     person.rotation.y = Math.random() * Math.PI * 2;
     scene.add(person);
+    npcs.push({
+      g: person, home, target: pickNpcTarget(home, roam),
+      state: 'idle', wait: 1 + Math.random() * 3,
+      speed: 1.1 + Math.random() * 0.7, roam, t: Math.random() * 10, pose: 'stand'
+    });
   }
 });
+
+/* NPC 巡逻状态机：停留张望 → 走向下一处 → 到达再停留；步行摆臂摆腿 */
+function updateNpcs(dt) {
+  for (const n of npcs) {
+    n.t += dt;
+    const dx = n.target.X - n.g.position.x;
+    const dz = n.target.Z - n.g.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (n.state === 'idle') {
+      n.pose = 'stand';
+      n.wait -= dt;
+      if (n.wait <= 0) {
+        n.target = pickNpcTarget(n.home, n.roam);
+        n.state = 'walk';
+      }
+    } else {
+      if (dist < 0.4) {
+        n.state = 'idle';
+        n.wait = 2 + Math.random() * 3.5;
+        n.pose = 'stand';
+      } else {
+        n.pose = 'walk';
+        const step = n.speed * dt;
+        n.g.position.x += (dx / dist) * step;
+        n.g.position.z += (dz / dist) * step;
+        n.g.rotation.y = Math.atan2(dx, dz);
+      }
+    }
+    animatePerson(n.g, n.pose, n.t);
+  }
+}
 
 /* ---------- 第三人称行走漫游（玩家角色 + 动作姿态） ---------- */
 const walk = { active: false, speed: 7, runSpeed: 12 };
@@ -554,12 +600,13 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson, npcs };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
   mixers.forEach((m) => m.update(dt));
+  updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
   // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
   if (!walk.active) {
