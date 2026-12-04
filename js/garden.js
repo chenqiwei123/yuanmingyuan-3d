@@ -141,7 +141,7 @@ function water(x, z, r, sx = 1, sz = 1) {
   w.position.set(x, 0.04, z);
   w.scale.set(sx, sz, 1);
   scene.add(w);
-  addEllipse(x, z, r * sx, r * sz);
+  addEllipse(x, z, r * sx * 0.92, r * sz * 0.92);
 }
 water(-60, 0, 13, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
 water(-4, -30, 20, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
@@ -164,7 +164,7 @@ function loadModel(id, url, targetHeight) {
     obj.position.set(X, groundY, Z);
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
-    addBox(obj, 0.3);
+    addBox(obj, 0.15);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((c) => mixer.clipAction(c).play());
@@ -214,7 +214,7 @@ SCENES.forEach((s) => {
     const b = buildBuilding(s);
     b.position.set(X, 0, Z);
     scene.add(b);
-    addBox(b, 0.2);
+    addBox(b, 0.15);
   }
 
   // 热点标签 + 拾取体
@@ -243,16 +243,15 @@ const waterBodies = [
 function nearSpot(x, z, pad = 6) {
   return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
 }
-// 背景杂树
-for (let i = 0; i < 70; i++) {
+// 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
+for (let i = 0; i < 84; i++) {
   const x = (Math.random() - 0.5) * 240;
   const z = (Math.random() - 0.5) * 200;
-  if (nearSpot(x, z, 6)) continue;
+  if (nearSpot(x, z, 8)) continue;
   const kind = Math.random() < 0.15 ? 'blossom' : ['pine', 'plane'][i % 2];
   const t = makeTree(kind, 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
   scene.add(t);
-  addCircle(x, z, 0.45 * t.scale.x);
 }
 // 水岸垂柳环
 waterBodies.forEach((wb) => {
@@ -262,14 +261,13 @@ waterBodies.forEach((wb) => {
     const rr = wb.r * 1.12;
     const x = wb.x + Math.cos(a) * rr * wb.sx;
     const z = wb.z + Math.sin(a) * rr * wb.sz;
-    if (nearSpot(x, z, 4)) continue;
+    if (nearSpot(x, z, 6)) continue;
     const t = makeTree('willow', 0.8 + Math.random() * 0.4);
     t.position.set(x, 0, z);
     scene.add(t);
-    addCircle(x, z, 0.45 * t.scale.x);
   }
 });
-// 点位配树：寺/庙松柏，村/山杂树，临水垂柳
+// 点位配树：寺/庙松柏，村/山杂树，临水垂柳；离建筑稍远，不遮正立面
 SCENES.forEach((s) => {
   const p = spotPos[s.id];
   const sp = classifyScene(s);
@@ -278,14 +276,13 @@ SCENES.forEach((s) => {
   else if (sp.variant === 'waterside' || sp.variant === 'island') kind = 'willow';
   else if (['temple', 'memorial'].includes(sp.variant)) kind = 'pine';
   const ang = Math.random() * Math.PI * 2;
-  const off = 5 + Math.random() * 2;
+  const off = 7.5 + Math.random() * 2;
   const x = p.X + Math.cos(ang) * off;
   const z = p.Z + Math.sin(ang) * off;
-  if (!nearSpot(x, z, 3)) {
+  if (!nearSpot(x, z, 4)) {
     const t = makeTree(kind, 0.6 + Math.random() * 0.4);
     t.position.set(x, 0, z);
     scene.add(t);
-    addCircle(x, z, 0.45 * t.scale.x);
   }
 });
 for (let i = 0; i < 26; i++) {
