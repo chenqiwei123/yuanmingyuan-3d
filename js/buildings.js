@@ -934,6 +934,29 @@ export function animatePerson(g, pose, t) {
   } else if (pose === 'prone') {
     armL.rotation.x = 0.4;
     armR.rotation.x = 0.4;
+  } else if (pose === 'attack') {
+    // 出拳：左右拳交替前冲，身体微前倾
+    const ph = t * 7.5;
+    const punchR = Math.max(0, Math.sin(ph));
+    const punchL = Math.max(0, Math.sin(ph + Math.PI));
+    armR.rotation.x = -1.35 * punchR;
+    armL.rotation.x = -1.35 * punchL;
+    armR.rotation.z = -0.15;
+    armL.rotation.z = 0.15;
+    body.rotation.x = 0.18;
+    head.rotation.x = 0.1;
+  } else if (pose === 'crawl') {
+    // 匍匐爬行：躯干压低前倾，四肢交替支撑，身体贴地小起伏
+    const ph = t * 5;
+    const sw = Math.sin(ph);
+    body.scale.y = 0.58;
+    body.position.y = -0.16 + Math.abs(Math.sin(ph)) * 0.04;
+    body.rotation.x = 0.55;
+    armL.rotation.x = 0.7 * sw;
+    armR.rotation.x = -0.7 * sw;
+    if (legL) legL.rotation.x = -sw * 0.7;
+    if (legR) legR.rotation.x = sw * 0.7;
+    head.rotation.x = 0.35;
   } else {
     // 待机：呼吸起伏 + 头部张望 + 手臂微摆
     body.position.y = breathe * 0.02;
