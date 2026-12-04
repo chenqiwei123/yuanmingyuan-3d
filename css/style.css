@@ -179,7 +179,76 @@ body.cinema .hintbar { display: none !important; }
 }
 .plan-close:hover { color: var(--gold-soft); }
 
+/* ---------- 移动端触屏控件 ---------- */
+canvas, #scene-canvas { touch-action: none; }
+
+.touch-ui {
+  position: fixed; inset: 0; z-index: 26;
+  pointer-events: none;
+}
+.joy-stick {
+  position: absolute; left: 24px; bottom: 26px;
+  width: 112px; height: 112px; border-radius: 50%;
+  background: rgba(24, 29, 25, 0.45);
+  border: 1px solid var(--line);
+  pointer-events: auto; touch-action: none;
+}
+.joy-knob {
+  position: absolute; left: 50%; top: 50%;
+  width: 52px; height: 52px; margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: rgba(201, 163, 92, 0.85);
+  border: 1px solid var(--gold-soft);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.action-btns {
+  position: absolute; right: 24px; bottom: 26px;
+  display: grid; grid-template-columns: repeat(2, 58px); gap: 14px;
+  pointer-events: auto;
+}
+.tbtn {
+  width: 58px; height: 58px; border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(35, 42, 37, 0.82);
+  color: var(--gold-soft); font-size: 17px; font-weight: 600;
+  pointer-events: auto; touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tbtn:active { background: var(--gold); color: #1a1608; border-color: var(--gold); }
+
+/* 触屏设备：隐藏常驻图例、环绕提示与键盘操作提示，改由摇杆/按钮承担 */
+@media (pointer: coarse) {
+  .legend, .hintbar, .walk-hint { display: none !important; }
+}
+
 @media (max-width: 720px) {
   .info-panel { width: calc(100vw - 32px); right: 16px; }
   .hero h1 { font-size: 28px; }
+
+  /* 小屏顶栏压缩，避免遮挡场景 */
+  .topbar { padding: 8px 12px; gap: 8px; }
+  .topbar h1 { font-size: 14px; letter-spacing: 1px; }
+  .topbar .sub { display: none; }
+  .topbar .btn { padding: 6px 10px; font-size: 12px; }
+
+  /* 小屏隐藏常驻图例与底部长提示，改由触屏控件承担 */
+  .legend { display: none; }
+  .hintbar { display: none; }
+  .presetbar { top: 56px; left: 12px; right: 12px; flex-wrap: wrap; }
+  .presetbar .btn.small { padding: 5px 9px; font-size: 11px; }
+
+  /* 竖屏：控件略缩小，按钮单列靠右 */
+  .joy-stick { left: 16px; bottom: 18px; width: 96px; height: 96px; }
+  .joy-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .action-btns { right: 16px; bottom: 18px; grid-template-columns: repeat(2, 50px); gap: 10px; }
+  .tbtn { width: 50px; height: 50px; font-size: 15px; }
+}
+
+/* 横屏手机：高度受限，控件贴边、不抢竖向空间 */
+@media (max-height: 480px) and (pointer: coarse) {
+  .joy-stick { bottom: 14px; width: 92px; height: 92px; }
+  .joy-knob { width: 42px; height: 42px; margin: -21px 0 0 -21px; }
+  .action-btns { bottom: 14px; grid-template-columns: repeat(2, 48px); gap: 10px; }
+  .tbtn { width: 48px; height: 48px; }
+  .topbar { padding: 6px 12px; }
 }
