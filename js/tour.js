@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './buildings.js?v=18';
+import { makePerson, animatePerson } from './buildings.js?v=19';
 import { createTouchControls } from './mobile.js?v=1';
 
 const draco = new DRACOLoader();
@@ -12,10 +12,43 @@ gltfLoader.setDRACOLoader(draco);
 
 /* ---------- 碰撞阻挡：建筑 AABB / 树木圆 / 湖体椭圆；移动分轴回退 ---------- */
 const colliders = [];
-const PLAYER_R = 0.45;
-function addBox(obj, pad = 0.25) {
+const PLAYER_R = 0.35;
+function addBox(obj, pad = 0.08) {
   obj.updateMatrixWorld(true);
+  const coll = obj.userData && obj.userData.colliders;
+  if (coll && coll.length) {
+    const s = obj.scale.x || 1;
+    const px = obj.position.x, pz = obj.position.z;
+    for (const c of coll) {
+      const cx = px + c.cx * s, cz = pz + c.cz * s;
+      const hw = (c.w / 2) * s + pad, hd = (c.d / 2) * s + pad;
+      colliders.push({ kind: 'box', minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
+    }
+    return;
+  }
   const box = new THREE.Box3().setFromObject(obj);
+  colliders.push({ kind: 'box', minX: box.min.x - pad, maxX: box.max.x + pad, minZ: box.min.z - pad, maxZ: box.max.z + pad });
+}
+/* glb 模型碰撞：只取实体墙身，排除铺地/水池/台基/檐部/栏杆/假山装饰；超大盒截断 */
+const MODEL_SKIP = /apron|pool|tiles?|plinth|eave|cornice|balustrade|roof|paving|ground|step|stair|basin|fountain|statue|decor|fence/i;
+function addModelCollider(obj, pad = 0.1) {
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  let has = false;
+  obj.traverse((o) => {
+    if (!o.isMesh || MODEL_SKIP.test(o.name || '')) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (!b.isEmpty()) { box.union(b); has = true; }
+  });
+  if (!has) box.setFromObject(obj);
+  const sz = box.getSize(new THREE.Vector3());
+  const MAX = 13;
+  if (sz.x > MAX || sz.z > MAX) {
+    const c = box.getCenter(new THREE.Vector3());
+    const h = MAX / 2;
+    colliders.push({ kind: 'box', minX: c.x - h, maxX: c.x + h, minZ: c.z - h, maxZ: c.z + h });
+    return;
+  }
   colliders.push({ kind: 'box', minX: box.min.x - pad, maxX: box.max.x + pad, minZ: box.min.z - pad, maxZ: box.max.z + pad });
 }
 // 将模型按目标高度等比缩放，底部接地、水平居中（用于坐标被归一化的 AI 生成 GLB）
@@ -332,7 +365,7 @@ function loadModel(url, x, z, targetHeight) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
     scene.add(obj);
-    addBox(obj, 0.15);
+    addModelCollider(obj);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
@@ -363,6 +396,7 @@ function makePlaceholder(wallColor) {
   roof.position.y = 5.4;
   roof.rotation.y = Math.PI / 4;
   g.add(base, wall, roof);
+  g.userData.colliders = [{ cx: 0, cz: 0, w: 6.5, d: 4.5 }];
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
@@ -382,7 +416,7 @@ placeholders.forEach(([id, x, z, color]) => {
   const p = makePlaceholder(color);
   p.position.set(x, 0, z);
   scene.add(p);
-  addBox(p, 0.12);
+  addBox(p);
 });
 
 /* ---------- 西洋楼侍从 NPC（伙计 / 丫鬟，建筑外围往返走动） ---------- */
@@ -600,7 +634,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, getYaw: () => yaw, getDragging: () => dragging };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, colliders, getYaw: () => yaw, getDragging: () => dragging };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
