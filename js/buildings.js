@@ -718,38 +718,68 @@ const HAIR_MAT = new THREE.MeshStandardMaterial({ color: 0x1c1714, roughness: 0.
 const EYE_WHITE_MAT = new THREE.MeshStandardMaterial({ color: 0xf3ead9, roughness: 0.5 });
 const NEZHA_RED = new THREE.MeshStandardMaterial({ color: 0xd63a2a, roughness: 0.85 });
 const NEZHA_ORANGE = new THREE.MeshStandardMaterial({ color: 0xe8872a, roughness: 0.85 });
+const NEZHA_BLUE = new THREE.MeshStandardMaterial({ color: 0x3a5aa8, roughness: 0.9 });   // 蓝灯笼裤
+const NEZHA_YELLOW = new THREE.MeshStandardMaterial({ color: 0xe8b83a, roughness: 0.75 }); // 黄腰边/胸腹纹
 
-/* 哪吒式童子化身：双丸子总角、大眼、红绫橙裳、金乾坤圈；部件结构与通用角色一致，可复用 animatePerson。 */
+/* 哪吒式童子化身：双髻翘发、浓眉大眼、红肚兜黄纹、蓝灯笼裤、赤足、腕圈、混天绫；
+   部件结构与通用角色一致，可复用 animatePerson。参照用户提供的哪吒立绘。 */
 function buildNezha(g) {
   const body = new THREE.Group();
   g.add(body);
 
-  // 童子短衣：红上衣 + 橙下裳
-  cyl(0.18, 0.22, 0.55, NEZHA_RED, 0, 0.55, 0, body, 10);
-  cyl(0.2, 0.26, 0.45, NEZHA_ORANGE, 0, 0.28, 0, body, 10);
-  // 乾坤圈（腰际金环）
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 20), M.gold);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.5;
-  body.add(ring);
+  // 双腿：蓝色灯笼裤 + 赤足（髋部 pivot，行走可摆腿）
+  function makeLeg(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.1, 0.55, 0);
+    body.add(pivot);
+    cyl(0.08, 0.13, 0.5, NEZHA_BLUE, 0, -0.25, 0, pivot, 8);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), M.skin);
+    foot.position.set(side * 0.02, -0.5, 0.05);
+    foot.scale.set(1, 0.6, 1.3);
+    pivot.add(foot);
+    return pivot;
+  }
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
 
-  // 手臂：肩部 pivot，前后摆臂
+  // 躯干：红肚兜短衣 + 黄腰边 + 胸腹黄纹
+  cyl(0.17, 0.2, 0.42, NEZHA_RED, 0, 0.78, 0, body, 10);
+  box(0.34, 0.08, 0.26, NEZHA_YELLOW, 0, 0.56, 0, body);           // 黄腰带
+  const crest = box(0.12, 0.14, 0.03, NEZHA_YELLOW, 0, 0.8, 0.17, body); // 胸口火莲纹
+  crest.rotation.x = -0.15;
+
+  // 手臂：赤肤，肩部 pivot 前后摆臂；左手腕套乾坤圈
   function makeArm(side) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.22, 0.78, 0);
+    pivot.position.set(side * 0.22, 0.95, 0);
     body.add(pivot);
-    const arm = cyl(0.06, 0.07, 0.55, NEZHA_RED, 0, -0.27, 0, pivot, 8);
-    arm.rotation.z = side * 0.12;
+    const arm = cyl(0.05, 0.06, 0.5, M.skin, 0, -0.25, 0, pivot, 8);
+    arm.rotation.z = side * 0.14;
+    if (side === -1) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 8, 18), M.gold);
+      ring.position.set(0, -0.46, 0);
+      pivot.add(ring);
+    }
     return pivot;
   }
   const armL = makeArm(-1);
   const armR = makeArm(1);
 
+  // 右手火尖枪：细杆 + 顶端红缨（随右臂摆动）
+  const spear = new THREE.Group();
+  const shaft = cyl(0.018, 0.018, 0.85, M.woodDk, 0, 0.35, 0, spear, 6);
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 7), NEZHA_RED);
+  tassel.position.y = 0.82;
+  spear.add(shaft, tassel);
+  spear.position.set(0.1, -0.4, 0);
+  spear.rotation.z = -0.5;
+  armR.add(spear);
+
   // 头部节点（可转头 / 点头）
   const head = new THREE.Group();
-  head.position.set(0, 1.02, 0);
+  head.position.set(0, 1.18, 0);
   body.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), M.skin);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), M.skin);
   head.add(skull);
   // 大眼睛：眼白 + 前凸黑瞳
   [-1, 1].forEach((s) => {
@@ -759,7 +789,12 @@ function buildNezha(g) {
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), EYE_MAT);
     pupil.position.set(s * 0.075, 0.015, 0.19);
     head.add(pupil);
+    // 浓眉上挑
+    const brow = box(0.09, 0.025, 0.02, EYE_MAT, s * 0.075, 0.1, 0.16, head);
+    brow.rotation.z = -s * 0.35;
   });
+  // 嘴
+  const mouth = box(0.06, 0.02, 0.02, NEZHA_RED, 0, -0.06, 0.17, head);
   // 双丸子总角 + 红绳
   [-1, 1].forEach((s) => {
     const bun = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), HAIR_MAT);
@@ -770,14 +805,22 @@ function buildNezha(g) {
     tie.rotation.y = Math.PI / 2;
     head.add(tie);
   });
-  // 混天绫：身后红绸飘带
-  const sash = box(0.06, 0.7, 0.28, NEZHA_RED, 0, 0.6, -0.2, body);
-  sash.rotation.x = 0.3;
+  // 头顶一撮上翘发
+  const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), HAIR_MAT);
+  tuft.position.set(0.02, 0.22, 0);
+  tuft.rotation.z = -0.25;
+  head.add(tuft);
+
+  // 混天绫：身后长飘带 + 腰侧短飘带
+  const sashBack = box(0.06, 0.85, 0.3, NEZHA_RED, -0.1, 0.7, -0.22, body);
+  sashBack.rotation.set(0.35, 0, 0.5);
+  const sashSide = box(0.05, 0.5, 0.2, NEZHA_RED, 0.18, 0.5, -0.1, body);
+  sashSide.rotation.set(0.2, 0, -0.7);
 
   g.scale.setScalar(0.92);
   g.userData.isPerson = true;
   g.userData.role = 'nezha';
-  g.userData.parts = { body, head, armL, armR };
+  g.userData.parts = { body, head, armL, armR, legL, legR };
   return shadowify(g);
 }
 
@@ -850,12 +893,15 @@ export function animatePerson(g, pose, t) {
   const p = g.userData && g.userData.parts;
   if (!p) return;
   const { body, head, armL, armR } = p;
+  const legL = p.legL, legR = p.legR;
   body.rotation.set(0, 0, 0);
   body.position.set(0, 0, 0);
   body.scale.set(1, 1, 1);
   head.rotation.set(0, 0, 0);
   armL.rotation.set(0, 0, 0);
   armR.rotation.set(0, 0, 0);
+  if (legL) legL.rotation.set(0, 0, 0);
+  if (legR) legR.rotation.set(0, 0, 0);
 
   const breathe = Math.sin(t * 1.7);
 
@@ -867,6 +913,8 @@ export function animatePerson(g, pose, t) {
     const sw = Math.sin(ph);
     armL.rotation.x = sw * amp;
     armR.rotation.x = -sw * amp;
+    if (legL) legL.rotation.x = -sw * amp * 0.8;
+    if (legR) legR.rotation.x = sw * amp * 0.8;
     body.position.y = Math.abs(Math.sin(ph)) * (run ? 0.08 : 0.05);
     body.rotation.z = Math.sin(ph) * (run ? 0.05 : 0.035);
     if (run) body.rotation.x = 0.14;
