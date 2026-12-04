@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './buildings.js?v=17';
+import { makePerson, animatePerson } from './buildings.js?v=18';
+import { createTouchControls } from './mobile.js?v=1';
 
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
@@ -88,14 +89,38 @@ player.visible = false;
 scene.add(player);
 const playerState = {
   pos: new THREE.Vector3(camera.position.x, 0, camera.position.z),
-  vy: 0, grounded: true, prone: false, pose: 'stand'
+  vy: 0, grounded: true, prone: false, crawl: false, attackT: 0, pose: 'stand'
 };
+
+/* 移动端触屏控件：摇杆移动 + 跳/趴/爬/打按钮 */
+const touch = createTouchControls({
+  onJump: () => {
+    if (walk.active && playerState.grounded && !playerState.prone && !playerState.crawl) {
+      playerState.vy = 6.2; playerState.grounded = false;
+    }
+  },
+  onToggleProne: () => {
+    if (!walk.active) return;
+    playerState.prone = !playerState.prone;
+    if (playerState.prone) playerState.crawl = false;
+  },
+  onToggleCrawl: () => {
+    if (!walk.active) return;
+    playerState.crawl = !playerState.crawl;
+    if (playerState.crawl) playerState.prone = false;
+  },
+  onAttack: () => {
+    if (walk.active && playerState.grounded) playerState.attackT = 0.6;
+  },
+});
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (!walk.active) return;
   if (k === 'z') playerState.prone = !playerState.prone;
+  if (k === 'x') { playerState.crawl = !playerState.crawl; if (playerState.crawl) playerState.prone = false; }
+  if (k === 'f') playerState.attackT = 0.6;
   if (k === ' ' && playerState.grounded && !playerState.prone) {
     playerState.vy = 6.2; playerState.grounded = false;
   }
@@ -136,6 +161,10 @@ function updateWalk(dt) {
   if (keys['s'] || keys['arrowdown']) iz -= 1;
   if (keys['a'] || keys['arrowleft']) ix -= 1;
   if (keys['d'] || keys['arrowright']) ix += 1;
+  const tm = touch.getMove();
+  ix += tm.x; iz += tm.z;
+  ix = Math.max(-1, Math.min(1, ix));
+  iz = Math.max(-1, Math.min(1, iz));
 
   const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
@@ -143,8 +172,12 @@ function updateWalk(dt) {
   const moving = move.lengthSq() > 0;
   if (moving) move.normalize();
 
-  const sprint = keys['shift'] && !st.prone;
-  const speed = st.prone ? 3.5 : sprint ? walk.runSpeed : walk.speed;
+  const sprint = keys['shift'] && !st.prone && !st.crawl;
+  let speed = walk.speed;
+  if (st.prone) speed = 3.5;
+  else if (st.crawl) speed = 2.2;
+  else if (st.attackT > 0) speed = 3;
+  else if (sprint) speed = walk.runSpeed;
   const dx = move.x * speed * dt, dz = move.z * speed * dt;
   const nx = Math.max(-130, Math.min(130, st.pos.x + dx));
   if (!blocked(nx, st.pos.z)) st.pos.x = nx;
@@ -156,10 +189,13 @@ function updateWalk(dt) {
     st.pos.y += st.vy * dt;
     if (st.pos.y <= 0) { st.pos.y = 0; st.vy = 0; st.grounded = true; }
   }
+  if (st.attackT > 0) { st.attackT -= dt; if (st.attackT < 0) st.attackT = 0; }
 
-  const crouch = keys['c'] && st.grounded && !st.prone;
+  const crouch = keys['c'] && st.grounded && !st.prone && !st.crawl;
   if (st.prone) st.pose = 'prone';
   else if (!st.grounded) st.pose = 'jump';
+  else if (st.attackT > 0) st.pose = 'attack';
+  else if (st.crawl) st.pose = 'crawl';
   else if (crouch) st.pose = 'crouch';
   else if (moving) st.pose = sprint ? 'run' : 'walk';
   else st.pose = 'stand';
@@ -170,7 +206,7 @@ function updateWalk(dt) {
   st.t = (st.t || 0) + dt;
   animatePerson(player, st.pose, st.t);
 
-  const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crouch' ? 1.2 : 1.7;
+  const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
   const camDist = st.pose === 'prone' ? 3.2 : 4.2;
   const camTarget = new THREE.Vector3(st.pos.x, st.pos.y + eyeH * 0.8, st.pos.z);
   const horiz = camDist * Math.cos(pitch);
@@ -189,13 +225,15 @@ function setWalkMode(on) {
   btnMode.classList.toggle('primary', on);
   walkHint.style.display = on ? 'block' : 'none';
   player.visible = on;
+  touch.setVisible(on);
   if (on) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
     let px = camera.position.x + dir.x * 3, pz = camera.position.z + dir.z * 3;
     if (blocked(px, pz)) { px = camera.position.x; pz = camera.position.z; }
     playerState.pos.set(px, 0, pz);
-    playerState.vy = 0; playerState.grounded = true; playerState.prone = false;
+    playerState.vy = 0; playerState.grounded = true;
+    playerState.prone = false; playerState.crawl = false; playerState.attackT = 0;
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
   }
@@ -562,11 +600,11 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, getYaw: () => yaw, getDragging: () => dragging };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, getYaw: () => yaw, getDragging: () => dragging };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
-  const dt = clock.getDelta();
+  const dt = Math.min(clock.getDelta(), 0.05);
   mixers.forEach((m) => m.update(dt));
   updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
