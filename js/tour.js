@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './buildings.js?v=16';
+import { makePerson, animatePerson } from './buildings.js?v=17';
 
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
@@ -347,6 +347,65 @@ placeholders.forEach(([id, x, z, color]) => {
   addBox(p, 0.12);
 });
 
+/* ---------- 西洋楼侍从 NPC（伙计 / 丫鬟，建筑外围往返走动） ---------- */
+const npcs = [];
+const npcSpots = [
+  { x: 0, z: 0, roles: ['attendant', 'lady'] },
+  { x: -58, z: 12, roles: ['attendant'] },
+  { x: 36, z: 12, roles: ['lady'] },
+  { x: 66, z: 4, roles: ['attendant'] },
+];
+function pickTourNpc(home) {
+  for (let t = 0; t < 6; t++) {
+    const a = Math.random() * Math.PI * 2;
+    const rr = 5 + Math.random() * 3.5;
+    const x = home.x + Math.cos(a) * rr;
+    const z = home.z + Math.sin(a) * rr;
+    if (!nearBuilding(x, z) && !inLake(x, z)) return { x, z };
+  }
+  return { x: home.x + 5, z: home.z };
+}
+npcSpots.forEach((sp) => {
+  for (let i = 0; i < 2; i++) {
+    const role = sp.roles[Math.floor(Math.random() * sp.roles.length)];
+    const home = { x: sp.x, z: sp.z };
+    const start = pickTourNpc(home);
+    const person = makePerson(role);
+    person.position.set(start.x, 0, start.z);
+    person.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(person);
+    npcs.push({
+      g: person, home, target: pickTourNpc(home),
+      state: 'idle', wait: 1 + Math.random() * 3,
+      speed: 1.1 + Math.random() * 0.6, t: Math.random() * 10, pose: 'stand'
+    });
+  }
+});
+function updateNpcs(dt) {
+  for (const n of npcs) {
+    n.t += dt;
+    const dx = n.target.x - n.g.position.x;
+    const dz = n.target.z - n.g.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (n.state === 'idle') {
+      n.pose = 'stand';
+      n.wait -= dt;
+      if (n.wait <= 0) { n.target = pickTourNpc(n.home); n.state = 'walk'; }
+    } else if (dist < 0.4) {
+      n.state = 'idle';
+      n.wait = 2 + Math.random() * 3.5;
+      n.pose = 'stand';
+    } else {
+      n.pose = 'walk';
+      const step = n.speed * dt;
+      n.g.position.x += (dx / dist) * step;
+      n.g.position.z += (dz / dist) * step;
+      n.g.rotation.y = Math.atan2(dx, dz);
+    }
+    animatePerson(n.g, n.pose, n.t);
+  }
+}
+
 /* ---------- 热点标记 ---------- */
 const hotTargets = [];
 
@@ -503,12 +562,13 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, getYaw: () => yaw, getDragging: () => dragging };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, getYaw: () => yaw, getDragging: () => dragging };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
   mixers.forEach((m) => m.update(dt));
+  updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
   renderer.render(scene, camera);
 }
