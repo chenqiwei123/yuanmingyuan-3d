@@ -242,7 +242,9 @@ export function createGameplay(opts = {}) {
     quest() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.18, 'sine', 0.055, i * 0.1)); },
     click() { tone(440, 0.05, 'triangle', 0.03); },
     open() { tone(392, 0.1, 'sine', 0.04); tone(523.25, 0.14, 'sine', 0.04, 0.07); },
+    land(impact = 1) { const v = Math.min(0.075, 0.028 + Math.max(0, impact) * 0.012); tone(96, 0.1, 'sine', v); tone(58, 0.16, 'triangle', v * 0.8, 0.015); },
   };
+  function playSfx(name, arg) { try { if (sfx[name]) sfx[name](arg); } catch (_) {} }
 
   /* ---------------- Toast / 飘字 ---------------- */
   function toast(msg, kind = '') {
@@ -636,6 +638,7 @@ export function createGameplay(opts = {}) {
     addCheckin, addNpc, addProp, addInteractable,
     setWalkMode, update, interact,
     inputBlocked, canSprint,
+    playSfx,
     toast, floatText,
     get stamina() { return stamina; },
     get save() { return save; },
