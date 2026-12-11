@@ -1,0 +1,647 @@
+/* ============================================================================
+ * gameplay.js — 圆明园漫游 · 游戏化体验层（参考第三人称动作游戏的 HUD / 交互 /
+ * 任务 / 收集 / 对话 / 小地图 / 体力 / 音效，但不做战斗射击）。
+ *
+ * 设计原则：
+ *  - 纯增强层，不替换页面原有渲染、碰撞、行走状态机；
+ *  - 所有 DOM 由本模块自建，样式统一 gp- 前缀，避免与既有 UI 冲突；
+ *  - 状态持久化到 localStorage，刷新后打卡 / 任务 / 对话进度保留；
+ *  - 音效全部用 WebAudio 实时合成，不引入外部资源；
+ *  - 仅在“行走漫游”模式显示 HUD，环绕观察模式自动隐藏。
+ *
+ * 用法（页面侧）：
+ *   const gp = createGameplay({ scene, camera, player, playerState, walk, keys,
+ *     touch, colliders, spotPos, npcs, waterBodies, world, getYaw, onOpenPanel });
+ *   gp.addCheckin(id, name, x, z);
+ *   gp.addNpc(npc, role, sceneId);
+ *   // 主循环：gp.update(dt)
+ *   // 行走模式切换：gp.setWalkMode(on)
+ *   // 移动输入：if (gp.inputBlocked()) 清零；奔跑判定：gp.canSprint()
+ * ========================================================================== */
+
+import * as THREE from 'three';
+
+const SAVE_KEY = 'ymy_game_save_v1';
+
+/* 主线寻访链：按顺序打卡，引导玩家走完前朝—寝宫—祖庙—西洋楼 */
+const MAIN_QUEST = [
+  { id: 'zhengdaguangming', name: '正大光明', hint: '前朝正殿，御园听政之所' },
+  { id: 'jiuzhou', name: '九洲清晏', hint: '后湖大岛，帝后寝宫核心' },
+  { id: 'hongciyonghu', name: '鸿慈永祜', hint: '皇家祖庙，九楹重檐' },
+  { id: 'haiyantang', name: '海晏堂', hint: '西洋楼水力钟，十二兽首' },
+];
+
+/* 各角色生活台词（清代圆明园日常气息，按 role 分组；可被景点定制覆盖） */
+const NPC_LINES = {
+  attendant: [
+    '客官里边请！新到的雨前龙井，您先尝尝？',
+    '这殿里的陈设，都是按样式雷图档摆的，您慢慢看。',
+    '今儿个皇上在勤政殿听政，各处都得仔细当差。',
+    '您往东边走，九洲清晏的荷花这会儿正开着呢。',
+    '小心脚下台阶，台基高，慢些走。',
+  ],
+  lady: [
+    '小姐在湖边赏荷呢，奴婢这就去给您通报。',
+    '这宫灯是苏州织造进贡的，夜里点起来最好看。',
+    '园子里的路绕，您跟着这石径走，错不了。',
+    '方才御膳房送了新蒸的莲子糕，您要不要尝一块？',
+    '那座是九洲清晏，帝后寝宫所在，等闲人不得近前。',
+  ],
+  official: [
+    '今日圣上驾临圆明园，文武百官俱在勤政殿候旨。',
+    '这一处的形制，是照《四十景图咏》复原的，讲究得很。',
+    '园禁森严，诸位游览时莫要喧哗、莫要攀折花木。',
+    '本官奉旨巡查各处，你等且安心游览。',
+    '前朝后寝，礼制有序，这正大光明殿便是全园的体面。',
+  ],
+  guest: [
+    '这圆明园的景致，真是一步一换天，名不虚传。',
+    '我从江南来，头一回见这样大的皇家园林。',
+    '听说西洋楼的水法能按时辰喷水，待会定要去瞧瞧。',
+    '这湖里的锦鲤又肥了，您看那一群，多自在。',
+    '走了这半日，倒比逛京城还累，前面可有歇脚的茶肆？',
+  ],
+  vendor: [
+    '糖葫芦——又甜又脆的糖葫芦嘞！',
+    '刚出锅的栗子糕，热乎的，来一块？',
+    '绢花、荷包、团扇，样样都有，客官挑挑？',
+    '上好的龙井、碧螺春，沏一壶解解乏！',
+  ],
+  guard: [
+    '此处乃御园禁地，闲杂人等不得喧哗、不得擅入。',
+    '站住！出示腰牌……哦，游览的客人啊，那便请便。',
+    '巡夜的梆子响了，诸位早些回寓所歇息。',
+    '看好随身物件，园子里人多，莫要走散了。',
+  ],
+  child: [
+    '快看快看，湖里的鱼又浮上来啦！',
+    '爹，那座大房子的屋顶，怎么是金黄色的呀？',
+    '我要去那边看喷泉！娘，快点儿！',
+    '这石狮子好威风，我能摸一摸吗？',
+  ],
+};
+
+/* 景点定制台词（少量重点景，增强代入感） */
+const SCENE_LINES = {
+  zhengdaguangming: ['这里便是正大光明殿，雍正爷御书的匾额就悬在明间。', '前朝听政、宴请外藩，都在这一座大殿里。'],
+  jiuzhou: ['九洲清晏，寓意九洲大地、河清海晏，是全园最尊贵的寝宫区。', '前后三进大殿，帝后都在这里起居。'],
+  hongciyonghu: ['鸿慈永祜是皇家祖庙，九楹重檐，供奉列祖列宗御容。', '您看这黄琉璃瓦，只有祖庙与正殿才用得起。'],
+  haiyantang: ['海晏堂前的水力钟，十二兽首按时辰喷水，午时一齐喷水，最为壮观。', '这是西洋楼里最精巧的一座，蒋友仁监造的水法。'],
+  xieqiqu: ['谐奇趣是西洋楼第一座欧式宫殿，楼前有喷水池与喷泉。', '当年郎世宁、蒋友仁几位传教士，就在这一带设计水法。'],
+};
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) return Object.assign({
+      checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [],
+    }, JSON.parse(raw));
+  } catch (_) { /* 隐私模式等场景下静默降级 */ }
+  return { checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [] };
+}
+function persist(save) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (_) {}
+}
+
+export function createGameplay(opts = {}) {
+  const {
+    scene, camera, player, playerState, walk, keys, touch,
+    colliders = [], spotPos = {}, npcs = [], waterBodies = [],
+    world = { minX: -120, maxX: 120, minZ: -100, maxZ: 100 },
+    getYaw = () => 0, onOpenPanel = () => {},
+  } = opts;
+
+  const save = loadSave();
+  const interactables = [];
+  const floaters = [];
+  let current = null;
+  let dialog = null; // {name, role, lines, idx, chars, timer, npc}
+  let introOpen = false;
+  let hudVisible = false;
+  let stamina = 100;
+  let stepAcc = 0;
+  let lastPX = playerState.pos.x, lastPZ = playerState.pos.z;
+  let mmTimer = 0;
+  let questPulse = 0;
+
+  /* ---------------- DOM 构建 ---------------- */
+  const root = document.createElement('div');
+  root.id = 'gp-hud';
+  root.className = 'gp-hud';
+  root.style.display = 'none';
+  root.innerHTML = `
+    <div class="gp-top">
+      <div class="gp-quest" id="gp-quest">
+        <div class="gp-quest-title"><span class="gp-quest-dot"></span><span id="gp-quest-name">寻访圆明园</span></div>
+        <div class="gp-quest-sub" id="gp-quest-sub">—</div>
+        <div class="gp-quest-dist" id="gp-quest-dist"></div>
+      </div>
+      <div class="gp-compass" id="gp-compass">
+        <div class="gp-compass-strip" id="gp-compass-strip"></div>
+        <div class="gp-compass-needle">▲</div>
+        <div class="gp-compass-dir" id="gp-compass-dir">南</div>
+      </div>
+      <div class="gp-right">
+        <div class="gp-minimap-wrap">
+          <canvas id="gp-minimap" width="176" height="176"></canvas>
+          <div class="gp-mm-north">N</div>
+        </div>
+        <div class="gp-counts">
+          <span class="gp-count" id="gp-count-seal">印章 0/77</span>
+          <span class="gp-count" id="gp-count-talk">交谈 0</span>
+        </div>
+        <div class="gp-mini-btns">
+          <button class="gp-mini-btn" id="gp-sound" type="button">音效 开</button>
+          <button class="gp-mini-btn" id="gp-help" type="button">操作</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="gp-stamina" id="gp-stamina">
+      <div class="gp-stamina-label">体力</div>
+      <div class="gp-stamina-track"><div class="gp-stamina-fill" id="gp-stamina-fill"></div></div>
+    </div>
+
+    <div class="gp-prompt" id="gp-prompt" style="display:none">
+      <span class="gp-key">E</span><span id="gp-prompt-text">交互</span>
+    </div>
+
+    <div class="gp-dialog" id="gp-dialog" style="display:none">
+      <div class="gp-dialog-head">
+        <span class="gp-dialog-name" id="gp-dialog-name"></span>
+        <span class="gp-dialog-role" id="gp-dialog-role"></span>
+        <span class="gp-dialog-hint">E / 空格 继续</span>
+      </div>
+      <div class="gp-dialog-text" id="gp-dialog-text"></div>
+    </div>
+
+    <div class="gp-toasts" id="gp-toasts"></div>
+
+    <button class="gp-touch-interact" id="gp-touch-interact" type="button">互动</button>
+
+    <div class="gp-intro" id="gp-intro" style="display:none">
+      <div class="gp-intro-card">
+        <h2>圆明园 · 生活漫游</h2>
+        <p class="gp-intro-lead">借鉴第三人称动作游戏的操作与反馈，带你走进 18 世纪的圆明园。这里没有刀枪，只有市井烟火、殿宇园林与往来的人们。</p>
+        <ul>
+          <li><b>移动</b>：WASD / 左摇杆，Shift 奔跑（消耗体力），C 蹲下，Z 趴下，空格跳跃</li>
+          <li><b>交互</b>：靠近景点、人物或摊位，按 <b>E</b>（手机点“互动”）打卡、交谈、逛摊</li>
+          <li><b>目标</b>：跟随左上任务寻访正大光明 → 九洲清晏 → 鸿慈永祜 → 海晏堂，集齐 77 景印章</li>
+          <li><b>视角</b>：拖拽画面转视角，滚轮 / 双指缩放</li>
+        </ul>
+        <button class="gp-intro-btn" id="gp-intro-start" type="button">开始游览</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(root);
+
+  const $ = (id) => root.querySelector('#' + id);
+  const elQuestName = $('gp-quest-name'), elQuestSub = $('gp-quest-sub'), elQuestDist = $('gp-quest-dist');
+  const elCompassStrip = $('gp-compass-strip'), elCompassDir = $('gp-compass-dir');
+  const mm = $('gp-minimap'), mmCtx = mm.getContext('2d');
+  const elSeal = $('gp-count-seal'), elTalk = $('gp-count-talk');
+  const elStamina = $('gp-stamina'), elStaminaFill = $('gp-stamina-fill');
+  const elPrompt = $('gp-prompt'), elPromptText = $('gp-prompt-text');
+  const elDialog = $('gp-dialog'), elDlgName = $('gp-dialog-name'), elDlgRole = $('gp-dialog-role'), elDlgText = $('gp-dialog-text');
+  const elToasts = $('gp-toasts');
+  const elIntro = $('gp-intro');
+  const elTouchInteract = $('gp-touch-interact');
+  const elSound = $('gp-sound'), elHelp = $('gp-help');
+
+  /* 触屏才显示互动键 */
+  const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  if (!isTouch) elTouchInteract.style.display = 'none';
+
+  /* ---------------- 音效（WebAudio 合成） ---------------- */
+  let actx = null;
+  function ensureAudio() {
+    if (save.muted) return;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+    } catch (_) {}
+  }
+  function tone(freq, dur = 0.12, type = 'sine', vol = 0.05, delay = 0) {
+    if (save.muted || !actx) return;
+    try {
+      const t0 = actx.currentTime + delay;
+      const osc = actx.createOscillator();
+      const gain = actx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain).connect(actx.destination);
+      osc.start(t0); osc.stop(t0 + dur + 0.02);
+    } catch (_) { /* 无音频设备 / 上下文异常时静默，绝不阻断交互 */ }
+  }
+  const sfx = {
+    step(run) { tone(run ? 150 : 120, 0.06, 'triangle', 0.025); },
+    chime() { tone(659.25, 0.12, 'sine', 0.06); tone(987.77, 0.22, 'sine', 0.05, 0.09); },
+    talk() { tone(720 + Math.random() * 120, 0.03, 'square', 0.012); },
+    quest() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.18, 'sine', 0.055, i * 0.1)); },
+    click() { tone(440, 0.05, 'triangle', 0.03); },
+    open() { tone(392, 0.1, 'sine', 0.04); tone(523.25, 0.14, 'sine', 0.04, 0.07); },
+  };
+
+  /* ---------------- Toast / 飘字 ---------------- */
+  function toast(msg, kind = '') {
+    const d = document.createElement('div');
+    d.className = 'gp-toast' + (kind ? ' gp-toast-' + kind : '');
+    d.textContent = msg;
+    elToasts.appendChild(d);
+    requestAnimationFrame(() => d.classList.add('show'));
+    setTimeout(() => { d.classList.remove('show'); setTimeout(() => d.remove(), 350); }, 2600);
+  }
+  function floatText(worldPos, text, color = '#e6cf9a') {
+    const v = new THREE.Vector3(worldPos.x, (worldPos.y || 0) + 2.2, worldPos.z);
+    v.project(camera);
+    if (v.z > 1) return;
+    const x = (v.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    const d = document.createElement('div');
+    d.className = 'gp-float';
+    d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.color = color;
+    d.textContent = text;
+    root.appendChild(d);
+    setTimeout(() => d.remove(), 1300);
+  }
+
+  /* ---------------- 交互注册 ---------------- */
+  function addInteractable(it) {
+    it.x = it.x || 0; it.z = it.z || 0;
+    it.radius = it.radius || 4;
+    interactables.push(it);
+    return it;
+  }
+  function addCheckin(id, name, x, z) {
+    return addInteractable({
+      kind: 'checkin', id, name, x, z, radius: 8.5,
+      label: () => (save.checkins.includes(id) ? `查看考据 · ${name}` : `打卡 · ${name}`),
+      onInteract: () => doCheckin(id, name, x, z),
+    });
+  }
+  function addNpc(npc, role, sceneId) {
+    const it = addInteractable({
+      kind: 'talk', npc, role, sceneId,
+      x: npc.g.position.x, z: npc.g.position.z, radius: 3.4,
+      label: () => `与${roleName(role)}交谈`,
+      onInteract: () => openDialog(npc, role, sceneId),
+    });
+    npc._gpIt = it;
+    return it;
+  }
+  function addProp(x, z, label, onInteract, radius = 3.2) {
+    return addInteractable({ kind: 'prop', x, z, radius, label: () => label, onInteract });
+  }
+  function roleName(role) {
+    return { official: '官员', attendant: '伙计', lady: '宫女', guest: '游人', vendor: '商贩', guard: '侍卫', child: '孩童' }[role] || '人物';
+  }
+
+  function doCheckin(id, name, x, z) {
+    ensureAudio();
+    if (save.checkins.includes(id)) {
+      sfx.click();
+      onOpenPanel(id);
+      return;
+    }
+    save.checkins.push(id);
+    persist(save);
+    refreshCounts(); // 状态与计数优先落 UI，避免后续特效异常阻断反馈
+    try { sfx.chime(); } catch (_) {}
+    try { floatText({ x, z }, '印章 +1', '#f3d98b'); } catch (_) {}
+    toast(`已打卡 · ${name}（${save.checkins.length}/77）`, 'seal');
+    // 主线推进
+    const q = MAIN_QUEST[save.questStep];
+    if (q && q.id === id) {
+      save.questStep++;
+      persist(save);
+      refreshCounts();
+      setTimeout(() => {
+        if (save.questStep >= MAIN_QUEST.length) {
+          try { sfx.quest(); } catch (_) {}
+          toast('主线寻访完成！可继续集齐 77 景印章', 'quest');
+          unlockAchievement('main_done');
+        } else {
+          try { sfx.quest(); } catch (_) {}
+          toast(`主线推进：下一站 · ${MAIN_QUEST[save.questStep].name}`, 'quest');
+        }
+      }, 450);
+    }
+    // 收集成就
+    [10, 30, 77].forEach((n) => {
+      if (save.checkins.length === n) unlockAchievement('seal_' + n);
+    });
+  }
+  function unlockAchievement(key) {
+    if (save.achievements.includes(key)) return;
+    save.achievements.push(key);
+    persist(save);
+    const names = { main_done: '成就 · 寻访圆明园', seal_10: '成就 · 初入园林（10 景）', seal_30: '成就 · 游园半百（30 景）', seal_77: '成就 · 全园尽览（77 景）' };
+    toast(names[key] || '成就解锁', 'achv');
+  }
+
+  /* ---------------- 对话 ---------------- */
+  function pickLines(role, sceneId) {
+    const custom = SCENE_LINES[sceneId];
+    if (custom && Math.random() < 0.6) return custom.slice();
+    const pool = NPC_LINES[role] || NPC_LINES.guest;
+    // 随机取 1-2 句，避免每次都一样
+    const n = Math.random() < 0.5 ? 1 : 2;
+    const out = [];
+    const copy = pool.slice();
+    for (let i = 0; i < n && copy.length; i++) out.push(copy.splice(Math.floor(Math.random() * copy.length), 1)[0]);
+    return out;
+  }
+  function openDialog(npc, role, sceneId) {
+    ensureAudio();
+    const lines = pickLines(role, sceneId);
+    dialog = { name: roleName(role), role, lines, idx: 0, chars: 0, timer: 0, npc };
+    elDialog.style.display = 'block';
+    elDlgName.textContent = dialog.name;
+    elDlgRole.textContent = roleTag(role);
+    renderDialogLine();
+    sfx.open();
+    // 首次对话计入支线
+    save.talks++;
+    persist(save);
+    refreshCounts();
+    if (save.talks === 3) unlockAchievement('talk_3');
+  }
+  function roleTag(role) {
+    return { official: '朝廷官员', attendant: '园中伙计', lady: '宫中女眷', guest: '游园客人', vendor: '市井商贩', guard: '御园侍卫', child: '孩童' }[role] || '';
+  }
+  function renderDialogLine() {
+    if (!dialog) return;
+    const line = dialog.lines[dialog.idx] || '';
+    elDlgText.textContent = line.slice(0, Math.floor(dialog.chars));
+  }
+  function advanceDialog() {
+    if (!dialog) return;
+    const line = dialog.lines[dialog.idx] || '';
+    if (dialog.chars < line.length) { dialog.chars = line.length; renderDialogLine(); return; }
+    dialog.idx++;
+    if (dialog.idx >= dialog.lines.length) { closeDialog(); return; }
+    dialog.chars = 0;
+    renderDialogLine();
+    sfx.talk();
+  }
+  function closeDialog() {
+    dialog = null;
+    elDialog.style.display = 'none';
+  }
+
+  /* ---------------- 任务 / 计数 / 罗盘 ---------------- */
+  function refreshCounts() {
+    elSeal.textContent = `印章 ${save.checkins.length}/77`;
+    elTalk.textContent = `交谈 ${save.talks}`;
+    const q = MAIN_QUEST[save.questStep];
+    if (q) {
+      elQuestName.textContent = q.name;
+      elQuestSub.textContent = q.hint;
+    } else {
+      elQuestName.textContent = '全园尽览';
+      elQuestSub.textContent = '主线已完成，继续集齐 77 景印章';
+    }
+  }
+  function questTarget() {
+    const q = MAIN_QUEST[save.questStep];
+    if (!q) return null;
+    const p = spotPos[q.id];
+    return p ? { id: q.id, name: q.name, x: p.X, z: p.Z } : null;
+  }
+  function updateQuestDist() {
+    const t = questTarget();
+    if (!t) { elQuestDist.textContent = ''; return; }
+    const d = Math.hypot(playerState.pos.x - t.x, playerState.pos.z - t.z);
+    elQuestDist.textContent = `距 ${t.name} ${d.toFixed(0)} 米`;
+  }
+  const DIRS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+  function updateCompass() {
+    const yaw = getYaw();
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const bearing = (Math.atan2(fx, -fz) * 180 / Math.PI + 360) % 360; // 从北顺时针
+    const idx = Math.round(bearing / 45) % 8;
+    elCompassDir.textContent = DIRS[idx];
+    // 刻度条：以当前方位为中心，渲染 ±3 个 45° 刻度
+    const center = Math.round(bearing / 45) * 45;
+    let html = '';
+    for (let k = -3; k <= 3; k++) {
+      const deg = (center + k * 45 + 360) % 360;
+      const label = DIRS[Math.round(deg / 45) % 8];
+      const off = (deg - bearing + 540) % 360 - 180;
+      html += `<span class="gp-compass-tick" style="left:${50 + off / 180 * 50}%">${label}</span>`;
+    }
+    elCompassStrip.innerHTML = html;
+  }
+
+  /* ---------------- 小地图 ---------------- */
+  function drawMinimap() {
+    const W = mm.width, H = mm.height, cx = W / 2, cy = H / 2, R = W / 2 - 3;
+    mmCtx.clearRect(0, 0, W, H);
+    mmCtx.save();
+    mmCtx.beginPath(); mmCtx.arc(cx, cy, R, 0, Math.PI * 2); mmCtx.clip();
+    // 底
+    mmCtx.fillStyle = 'rgba(28,38,32,0.92)';
+    mmCtx.fillRect(0, 0, W, H);
+    const spanX = world.maxX - world.minX, spanZ = world.maxZ - world.minZ;
+    const scale = Math.min((W - 14) / spanX, (H - 14) / spanZ);
+    const midX = (world.minX + world.maxX) / 2, midZ = (world.minZ + world.maxZ) / 2;
+    const mx = (x) => cx + (x - midX) * scale;
+    const my = (z) => cy + (z - midZ) * scale;
+    // 水面
+    mmCtx.fillStyle = 'rgba(74,124,138,0.85)';
+    waterBodies.forEach((w) => {
+      mmCtx.beginPath();
+      mmCtx.ellipse(mx(w.x), my(w.z), w.r * (w.sx || 1) * scale, w.r * (w.sz || 1) * scale, 0, 0, Math.PI * 2);
+      mmCtx.fill();
+    });
+    // 景点
+    const t = questTarget();
+    Object.entries(spotPos).forEach(([id, p]) => {
+      const done = save.checkins.includes(id);
+      const isTarget = t && t.id === id;
+      mmCtx.beginPath();
+      mmCtx.arc(mx(p.X), my(p.Z), isTarget ? 4.2 : 2.6, 0, Math.PI * 2);
+      if (isTarget) {
+        const pulse = 3 + Math.sin(questPulse * 4) * 1.4;
+        mmCtx.fillStyle = 'rgba(243,217,139,0.35)';
+        mmCtx.beginPath(); mmCtx.arc(mx(p.X), my(p.Z), pulse + 3, 0, Math.PI * 2); mmCtx.fill();
+        mmCtx.fillStyle = '#f3d98b';
+      } else {
+        mmCtx.fillStyle = done ? '#c9a35c' : 'rgba(214,205,180,0.55)';
+      }
+      mmCtx.fill();
+    });
+    // NPC（小点，限量绘制）
+    mmCtx.fillStyle = 'rgba(120,200,150,0.8)';
+    npcs.forEach((n, i) => {
+      if (i > 90) return;
+      mmCtx.beginPath();
+      mmCtx.arc(mx(n.g.position.x), my(n.g.position.z), 1.4, 0, Math.PI * 2);
+      mmCtx.fill();
+    });
+    // 玩家三角（朝向）
+    const px = mx(playerState.pos.x), py = my(playerState.pos.z);
+    const yaw = getYaw();
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const ang = Math.atan2(fx, -fz); // 三角默认朝上
+    mmCtx.save();
+    mmCtx.translate(px, py); mmCtx.rotate(ang);
+    mmCtx.fillStyle = '#ffffff';
+    mmCtx.strokeStyle = '#161a17'; mmCtx.lineWidth = 1;
+    mmCtx.beginPath();
+    mmCtx.moveTo(0, -6); mmCtx.lineTo(4.4, 5); mmCtx.lineTo(0, 2.6); mmCtx.lineTo(-4.4, 5);
+    mmCtx.closePath(); mmCtx.fill(); mmCtx.stroke();
+    mmCtx.restore();
+    mmCtx.restore();
+    // 外圈
+    mmCtx.beginPath(); mmCtx.arc(cx, cy, R, 0, Math.PI * 2);
+    mmCtx.strokeStyle = 'rgba(201,163,92,0.7)'; mmCtx.lineWidth = 2; mmCtx.stroke();
+  }
+
+  /* ---------------- 交互主逻辑 ---------------- */
+  function findCurrent() {
+    if (!hudVisible || dialog || introOpen) return null;
+    let best = null, bd = Infinity;
+    for (const it of interactables) {
+      if (it.kind === 'talk' && it.npc) { it.x = it.npc.g.position.x; it.z = it.npc.g.position.z; }
+      const d = Math.hypot(playerState.pos.x - it.x, playerState.pos.z - it.z);
+      if (d < it.radius && d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+  function interact() {
+    if (!hudVisible) return;
+    ensureAudio();
+    if (dialog) { advanceDialog(); return; }
+    if (introOpen) return;
+    if (current && current.onInteract) current.onInteract();
+  }
+
+  /* ---------------- 输入 ---------------- */
+  function startIntro() {
+    introOpen = false; elIntro.style.display = 'none';
+    save.introSeen = true; persist(save);
+    ensureAudio();
+    try { sfx.open(); } catch (_) {}
+  }
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (introOpen && (k === 'e' || k === ' ' || k === 'enter')) { e.preventDefault(); startIntro(); return; }
+    if (k === 'e' && hudVisible) { e.preventDefault(); interact(); }
+    if (k === ' ' && dialog) { e.preventDefault(); advanceDialog(); }
+    if (k === 'escape' && dialog) closeDialog();
+  });
+  elTouchInteract.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); interact(); });
+  elDialog.addEventListener('click', () => advanceDialog());
+  elSound.addEventListener('click', () => {
+    save.muted = !save.muted; persist(save);
+    elSound.textContent = save.muted ? '音效 关' : '音效 开';
+    if (!save.muted) { ensureAudio(); sfx.click(); }
+  });
+  elHelp.addEventListener('click', () => {
+    sfx.click();
+    introOpen = true; elIntro.style.display = 'flex';
+  });
+  $('gp-intro-start').addEventListener('click', startIntro);
+  elIntro.addEventListener('click', (e) => { if (e.target === elIntro) { introOpen = false; elIntro.style.display = 'none'; save.introSeen = true; persist(save); } });
+
+  /* ---------------- 对外接口 ---------------- */
+  function setWalkMode(on) {
+    hudVisible = on;
+    root.style.display = on ? 'block' : 'none';
+    if (on) {
+      refreshCounts();
+      if (!save.introSeen) { introOpen = true; elIntro.style.display = 'flex'; }
+      else { introOpen = false; elIntro.style.display = 'none'; }
+      elSound.textContent = save.muted ? '音效 关' : '音效 开';
+      drawMinimap();
+    } else {
+      closeDialog();
+      introOpen = false;
+      elIntro.style.display = 'none';
+      elPrompt.style.display = 'none';
+    }
+  }
+  function inputBlocked() { return !!(dialog || introOpen); }
+  function canSprint() { return stamina > 2 && !dialog && !introOpen; }
+
+  let lastFrameNow = performance.now();
+  function update(dt) {
+    // 表现层计时用真实时间（上限 0.25s），避免低帧率下打字机/反馈被截断的帧 dt 拖慢
+    const nowMs = performance.now();
+    const realDt = Math.min(Math.max((nowMs - lastFrameNow) / 1000, 0), 0.25);
+    lastFrameNow = nowMs;
+    if (!hudVisible) return;
+    questPulse += dt;
+
+    // 体力：依据玩家实际位移与奔跑键
+    const dx = playerState.pos.x - lastPX, dz = playerState.pos.z - lastPZ;
+    const dist = Math.hypot(dx, dz);
+    const speed = dist / Math.max(dt, 1e-4);
+    lastPX = playerState.pos.x; lastPZ = playerState.pos.z;
+    const moving = speed > 0.6;
+    const sprinting = moving && keys['shift'] && !playerState.prone && !playerState.crawl && stamina > 1;
+    if (sprinting) stamina = Math.max(0, stamina - 22 * dt);
+    else stamina = Math.min(100, stamina + 15 * dt);
+    elStaminaFill.style.width = stamina + '%';
+    elStaminaFill.style.background = stamina < 25 ? '#d9534f' : (sprinting ? '#e8b83a' : 'linear-gradient(90deg,#3f6b5d,#7fb09a)');
+    elStamina.style.opacity = (sprinting || stamina < 99) ? '1' : '0.55';
+
+    // 脚步（按累计步距触发）
+    if (moving && !dialog && !introOpen) {
+      stepAcc += dist;
+      const stride = sprinting ? 1.25 : 1.7;
+      if (stepAcc >= stride) { stepAcc = 0; sfx.step(sprinting); }
+    }
+
+    // 对话打字机（按真实时间推进，低帧率下速度不变）
+    if (dialog) {
+      dialog.timer += realDt;
+      const line = dialog.lines[dialog.idx] || '';
+      if (dialog.chars < line.length) {
+        dialog.chars += realDt * 26; // 每秒约 26 字
+        renderDialogLine();
+        if (Math.floor(dialog.chars) % 3 === 0) sfx.talk();
+      }
+    }
+
+    // 交互提示
+    current = findCurrent();
+    if (current) {
+      elPrompt.style.display = 'flex';
+      elPromptText.textContent = typeof current.label === 'function' ? current.label() : current.label;
+    } else {
+      elPrompt.style.display = 'none';
+    }
+    // 对话 / 引导期间隐藏触屏互动键，避免误触
+    if (isTouch) elTouchInteract.style.visibility = (dialog || introOpen) ? 'hidden' : 'visible';
+
+    // 罗盘 / 任务距离 / 小地图统一节流 ~12fps，降低每帧 DOM 与 canvas 开销
+    mmTimer += dt;
+    if (mmTimer > 0.08) {
+      mmTimer = 0;
+      updateCompass();
+      updateQuestDist();
+      drawMinimap();
+    }
+  }
+
+  refreshCounts();
+  elSound.textContent = save.muted ? '音效 关' : '音效 开';
+
+  return {
+    root,
+    addCheckin, addNpc, addProp, addInteractable,
+    setWalkMode, update, interact,
+    inputBlocked, canSprint,
+    toast, floatText,
+    get stamina() { return stamina; },
+    get save() { return save; },
+    get current() { return current; },
+    get dialogOpen() { return !!dialog; },
+    get talkingNpc() { return dialog ? dialog.npc : null; },
+    drawMinimap,
+  };
+}
