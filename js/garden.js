@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=19';
 import { createTouchControls } from './mobile.js?v=1';
+import { createGameplay } from './gameplay.js?v=4';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -364,12 +365,13 @@ SCENES.forEach((s) => {
   for (let i = 0; i < crowd; i++) {
     const home = { X: p.X, Z: p.Z };
     const start = pickNpcTarget(home, roam);
-    const person = makePerson(roleFor(sp));
+    const role = roleFor(sp);
+    const person = makePerson(role);
     person.position.set(start.X, 0, start.Z);
     person.rotation.y = Math.random() * Math.PI * 2;
     scene.add(person);
     npcs.push({
-      g: person, home, target: pickNpcTarget(home, roam),
+      g: person, home, role, sceneId: s.id, target: pickNpcTarget(home, roam),
       state: 'idle', wait: 1 + Math.random() * 3,
       speed: 1.1 + Math.random() * 0.7, roam, t: Math.random() * 10, pose: 'stand'
     });
@@ -380,6 +382,13 @@ SCENES.forEach((s) => {
 function updateNpcs(dt) {
   for (const n of npcs) {
     n.t += dt;
+    // 正在与玩家对话的 NPC 原地停留并面向玩家
+    if (typeof gp !== 'undefined' && gp && gp.talkingNpc === n) {
+      n.pose = 'stand';
+      n.g.rotation.y = Math.atan2(playerState.pos.x - n.g.position.x, playerState.pos.z - n.g.position.z);
+      animatePerson(n.g, 'stand', n.t);
+      continue;
+    }
     const dx = n.target.X - n.g.position.x;
     const dz = n.target.Z - n.g.position.z;
     const dist = Math.hypot(dx, dz);
@@ -427,29 +436,41 @@ const playerState = {
 /* 移动端触屏控件：摇杆移动 + 跳/趴/爬/打按钮 */
 const touch = createTouchControls({
   onJump: () => {
-    if (walk.active && playerState.grounded && !playerState.prone && !playerState.crawl) {
+    if (walk.active && playerState.grounded && !playerState.prone && !playerState.crawl && !(gp && gp.inputBlocked())) {
       playerState.vy = 6.2; playerState.grounded = false;
     }
   },
   onToggleProne: () => {
-    if (!walk.active) return;
+    if (!walk.active || (gp && gp.inputBlocked())) return;
     playerState.prone = !playerState.prone;
     if (playerState.prone) playerState.crawl = false;
   },
   onToggleCrawl: () => {
-    if (!walk.active) return;
+    if (!walk.active || (gp && gp.inputBlocked())) return;
     playerState.crawl = !playerState.crawl;
     if (playerState.crawl) playerState.prone = false;
   },
   onAttack: () => {
-    if (walk.active && playerState.grounded) playerState.attackT = 0.6;
+    if (walk.active && playerState.grounded && !(gp && gp.inputBlocked())) playerState.attackT = 0.6;
   },
 });
+
+/* ---------- 游戏化体验层：HUD / 任务 / 打卡 / 对话 / 小地图 / 体力 / 音效 ---------- */
+const gp = createGameplay({
+  scene, camera, player, playerState, walk, keys, touch,
+  colliders, spotPos, npcs, waterBodies,
+  world: { minX: -118, maxX: 118, minZ: -95, maxZ: 95 },
+  getYaw: () => yaw,
+  onOpenPanel: (id) => window.YMY.openPanel(window.YMY.byId(id)),
+});
+SCENES.forEach((s) => gp.addCheckin(s.id, s.name, spotPos[s.id].X, spotPos[s.id].Z));
+npcs.forEach((n) => gp.addNpc(n, n.role || 'guest', n.sceneId));
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (!walk.active) return;
+  if (gp.inputBlocked()) return; // 对话 / 引导遮罩期间屏蔽行走动作
   if (k === 'z') playerState.prone = !playerState.prone;
   if (k === 'x') { playerState.crawl = !playerState.crawl; if (playerState.crawl) playerState.prone = false; }
   if (k === 'f') playerState.attackT = 0.6;
@@ -489,13 +510,16 @@ function applyPose(g, pose) {
 
 function updateWalk(dt) {
   const st = playerState;
+  const blockedInput = gp.inputBlocked();
   let ix = 0, iz = 0;
-  if (keys['w'] || keys['arrowup']) iz += 1;
-  if (keys['s'] || keys['arrowdown']) iz -= 1;
-  if (keys['a'] || keys['arrowleft']) ix -= 1;
-  if (keys['d'] || keys['arrowright']) ix += 1;
-  const tm = touch.getMove();
-  ix += tm.x; iz += tm.z;
+  if (!blockedInput) {
+    if (keys['w'] || keys['arrowup']) iz += 1;
+    if (keys['s'] || keys['arrowdown']) iz -= 1;
+    if (keys['a'] || keys['arrowleft']) ix -= 1;
+    if (keys['d'] || keys['arrowright']) ix += 1;
+    const tm = touch.getMove();
+    ix += tm.x; iz += tm.z;
+  }
   ix = Math.max(-1, Math.min(1, ix));
   iz = Math.max(-1, Math.min(1, iz));
 
@@ -505,7 +529,7 @@ function updateWalk(dt) {
   const moving = move.lengthSq() > 0;
   if (moving) move.normalize();
 
-  const sprint = keys['shift'] && !st.prone && !st.crawl;
+  const sprint = keys['shift'] && !st.prone && !st.crawl && gp.canSprint();
   let speed = walk.speed;
   if (st.prone) speed = 3.5;
   else if (st.crawl) speed = 2.2;
@@ -560,6 +584,7 @@ function setWalkMode(on) {
   btnMode.textContent = on ? '● 行走漫游' : '○ 环绕观察';
   btnMode.classList.toggle('primary', on);
   walkHint.style.display = on ? 'block' : 'none';
+  document.body.classList.toggle('walking', on); // 行走模式隐藏环绕专用 UI，避免与游戏 HUD 重叠
   labels.forEach((l) => { l.visible = !on; });
   player.visible = on;
   touch.setVisible(on);
@@ -574,6 +599,7 @@ function setWalkMode(on) {
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
   }
+  gp.setWalkMode(on);
 }
 btnMode.addEventListener('click', () => setWalkMode(!walk.active));
 
@@ -671,7 +697,7 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson, npcs, touch, colliders };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson, npcs, touch, colliders, gp };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -679,6 +705,7 @@ function animate() {
   mixers.forEach((m) => m.update(dt));
   updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
+  gp.update(dt);
   // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
   if (!walk.active) {
     labelMeta.forEach(({ sprite, X, Z }) => {
