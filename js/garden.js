@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=19';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=4';
+import { createGameplay } from './gameplay.js?v=5';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -15,7 +15,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfc9c4);
 scene.fog = new THREE.Fog(0xbfc9c4, 150, 360);
 
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.05, 1200);
 camera.position.set(0, 64, 92);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -26,6 +26,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
+renderer.domElement.style.touchAction = 'none'; // 移动端右半屏拖拽转视角不被浏览器手势拦截
 document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -167,6 +168,50 @@ function blocked(x, z) {
   return false;
 }
 
+/* ---------- 可站立地面（台基/台阶/平台）高度区 + 相机防穿模阻挡集合 ----------
+   台基/台阶刻意不进水平碰撞盒（#55 只挡墙身），这里用世界 AABB 启发式扫描
+   矮大水平盒得到可站立高度，供角色自动上下台阶/台基；cameraBlockers 供相机射线防穿模。 */
+const groundZones = [];
+const cameraBlockers = [];
+/* 注册相机阻挡物并预计算世界包围球（供每帧射线粗筛，避免对全部建筑递归求交） */
+function addCameraBlocker(obj) {
+  cameraBlockers.push(obj);
+  try {
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    obj.userData._camSphere = box.getBoundingSphere(new THREE.Sphere());
+  } catch (_) {}
+}
+function collectGroundZones(obj) {
+  obj.updateMatrixWorld(true);
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (b.isEmpty()) return;
+    const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
+    const topY = b.max.y;
+    // 矮（台基/台阶/铺地/桥面）、水平面积足够、顶面在合理高度；排除栏杆/望柱/墙身/屋顶/檐板
+    if (sy >= 0.08 && sy <= 0.7 && sx >= 1.0 && sz >= 0.7 && topY >= 0.12 && topY <= 1.6) {
+      groundZones.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, h: topY });
+    }
+  });
+}
+function groundHeightAt(x, z) {
+  let h = 0;
+  for (let i = 0; i < groundZones.length; i++) {
+    const g = groundZones[i];
+    if (x >= g.minX && x <= g.maxX && z >= g.minZ && z <= g.maxZ && g.h > h) h = g.h;
+  }
+  return h;
+}
+const damp = (cur, tgt, lambda, dt) => cur + (tgt - cur) * (1 - Math.exp(-lambda * dt));
+function dampAngle(cur, tgt, lambda, dt) {
+  let d = tgt - cur;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return cur + d * (1 - Math.exp(-lambda * dt));
+}
+
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
@@ -200,6 +245,8 @@ function loadModel(id, url, targetHeight) {
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
     addModelCollider(obj);
+    addCameraBlocker(obj);
+    collectGroundZones(obj);
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((c) => mixer.clipAction(c).play());
@@ -250,6 +297,8 @@ SCENES.forEach((s) => {
     b.position.set(X, 0, Z);
     scene.add(b);
     addBox(b);
+    collectGroundZones(b);
+    addCameraBlocker(b);
   }
 
   // 热点标签 + 拾取体
@@ -418,11 +467,38 @@ function updateNpcs(dt) {
 
 /* ---------- 第三人称行走漫游（玩家角色 + 动作姿态） ---------- */
 const walk = { active: false, speed: 7, runSpeed: 12 };
+const camRay = new THREE.Raycaster(); // 第三人称相机防穿模射线
+/* 相机碰撞射线：返回从 origin 沿 dir 到最近“大遮挡”（墙/屋顶/门/大台基）的距离；
+   细柱/望柱等细长构件与脚下台基忽略，避免相机被细构件拉到贴脸。Infinity=无遮挡。 */
+function camHitDistance(origin, dir, far) {
+  camRay.set(origin, dir);
+  camRay.far = far;
+  const candidates = [];
+  for (let i = 0; i < cameraBlockers.length; i++) {
+    const b = cameraBlockers[i];
+    const s = b.userData && b.userData._camSphere;
+    if (s && camRay.ray.intersectsSphere(s)) candidates.push(b);
+  }
+  if (!candidates.length) return Infinity;
+  const hits = camRay.intersectObjects(candidates, true);
+  let nearest = Infinity;
+  for (let i = 0; i < hits.length; i++) {
+    const h = hits[i];
+    if (h.point.y < origin.y - 0.25) continue; // 脚下台基/地面不挡相机
+    const ob = h.object;
+    if (ob && ob.isMesh) {
+      const bb = new THREE.Box3().setFromObject(ob);
+      const horiz = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+      const vert = bb.max.y - bb.min.y;
+      if (horiz < 0.45 && vert > 1.2) continue; // 细柱/望柱不硬挡
+    }
+    if (h.distance < nearest) nearest = h.distance;
+  }
+  return nearest;
+}
 const keys = {};
 let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
-let dragging = false;
-let lastX = 0, lastY = 0;
 
 // 玩家角色 avatar（行走漫游时代表操控者）
 const player = makePerson('nezha');
@@ -430,7 +506,15 @@ player.visible = false;
 scene.add(player);
 const playerState = {
   pos: new THREE.Vector3(camera.position.x, 0, camera.position.z),
-  vy: 0, grounded: true, prone: false, crawl: false, attackT: 0, pose: 'stand'
+  vel: new THREE.Vector3(),          // 水平速度（加速度/阻尼模型）
+  vy: 0, grounded: true, prone: false, crawl: false, attackT: 0, pose: 'stand',
+  groundY: 0,                        // 当前脚下地面高度（台基/台阶）
+  faceYaw: 0,                        // 角色当前朝向（平滑转向）
+  camDistCur: 4.2,                   // 相机当前距离（防穿模平滑）
+  camTargetCur: new THREE.Vector3(), // 相机目标点（平滑）
+  landT: 0,                          // 落地压缩计时
+  landCount: 0,                      // 落地次数（自检/统计）
+  camShake: 0                        // 落地相机震动强度
 };
 
 /* 移动端触屏控件：摇杆移动 + 跳/趴/爬/打按钮 */
@@ -480,32 +564,45 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
+/* 视角拖拽：按 pointerId 跟踪，支持移动端左摇杆 + 右半屏视角双指；触屏灵敏度略高。
+   downX/downT 在任何模式都记录，供 click 区分"点标记"与"拖视角"。 */
+let lookPointerId = null, lookLastX = 0, lookLastY = 0;
+let downX = 0, downY = 0, downT = 0;
 function onPointerDown(e) {
+  downX = e.clientX; downY = e.clientY; downT = performance.now();
   if (!walk.active) return;
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
-}
-renderer.domElement.addEventListener('pointerdown', onPointerDown);
-window.addEventListener('pointerdown', onPointerDown);
-window.addEventListener('pointerup', () => { dragging = false; });
-window.addEventListener('pointermove', (e) => {
-  if (!walk.active || !dragging) return;
-  yaw -= (e.clientX - lastX) * 0.003;
-  pitch -= (e.clientY - lastY) * 0.003;
-  pitch = Math.max(0.05, Math.min(1.1, pitch));
-  lastX = e.clientX; lastY = e.clientY;
-});
-
-/* 外层整体姿态：蹲压缩、趴伏低；摆臂/呼吸/起伏由 animatePerson 部件驱动 */
-function applyPose(g, pose) {
-  g.rotation.x = 0;
-  g.scale.set(1, 1, 1);
-  g.position.y = 0;
-  if (pose === 'crouch') {
-    g.scale.set(1, 0.72, 1);
-  } else if (pose === 'prone') {
-    g.rotation.x = Math.PI / 2;
-    g.position.y = 0.22;
+  if (lookPointerId === null) {
+    lookPointerId = e.pointerId;
+    lookLastX = e.clientX; lookLastY = e.clientY;
   }
+}
+window.addEventListener('pointerdown', onPointerDown);
+window.addEventListener('pointermove', (e) => {
+  if (!walk.active || e.pointerId !== lookPointerId) return;
+  const sens = e.pointerType === 'touch' ? 0.0044 : 0.0032;
+  yaw -= (e.clientX - lookLastX) * sens;
+  pitch -= (e.clientY - lookLastY) * sens;
+  pitch = Math.max(0.05, Math.min(1.1, pitch));
+  lookLastX = e.clientX; lookLastY = e.clientY;
+});
+function endLook(e) { if (e.pointerId === lookPointerId) lookPointerId = null; }
+window.addEventListener('pointerup', endLook);
+window.addEventListener('pointercancel', endLook);
+
+/* 外层整体姿态：蹲压缩、趴伏低；根节点 y 必须叠加地面高度（台基/台阶），
+   不能写死 0，否则上台基后模型仍沉在台基里。scale/rotation 平滑过渡，落地有挤压。 */
+function applyPose(g, pose, st, dt) {
+  const landK = st.landT > 0 ? st.landT / 0.22 : 0; // 1→0
+  const squashY = 1 - 0.16 * landK;
+  const squashXZ = 1 + 0.1 * landK;
+  const targetSY = (pose === 'crouch' ? 0.72 : 1) * squashY;
+  const targetRX = pose === 'prone' ? Math.PI / 2 : 0;
+  const targetOffY = pose === 'prone' ? 0.22 : 0;
+  g.scale.x = damp(g.scale.x, squashXZ, 18, dt);
+  g.scale.y = damp(g.scale.y, targetSY, 18, dt);
+  g.scale.z = damp(g.scale.z, squashXZ, 18, dt);
+  g.rotation.x = damp(g.rotation.x, targetRX, 16, dt);
+  g.position.y = st.pos.y + targetOffY;
 }
 
 function updateWalk(dt) {
@@ -518,7 +615,10 @@ function updateWalk(dt) {
     if (keys['a'] || keys['arrowleft']) ix -= 1;
     if (keys['d'] || keys['arrowright']) ix += 1;
     const tm = touch.getMove();
-    ix += tm.x; iz += tm.z;
+    // 摇杆死区，避免轻推漂移
+    let tx = tm.x, tz = tm.z;
+    if (Math.hypot(tx, tz) < 0.14) { tx = 0; tz = 0; }
+    ix += tx; iz += tz;
   }
   ix = Math.max(-1, Math.min(1, ix));
   iz = Math.max(-1, Math.min(1, iz));
@@ -526,8 +626,8 @@ function updateWalk(dt) {
   const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
   const move = new THREE.Vector3().addScaledVector(forward, iz).addScaledVector(right, ix);
-  const moving = move.lengthSq() > 0;
-  if (moving) move.normalize();
+  const hasInput = move.lengthSq() > 0.0001;
+  if (hasInput) move.normalize();
 
   const sprint = keys['shift'] && !st.prone && !st.crawl && gp.canSprint();
   let speed = walk.speed;
@@ -535,45 +635,130 @@ function updateWalk(dt) {
   else if (st.crawl) speed = 2.2;
   else if (st.attackT > 0) speed = 3;
   else if (sprint) speed = walk.runSpeed;
-  const dx = move.x * speed * dt, dz = move.z * speed * dt;
-  const nx = Math.max(-118, Math.min(118, st.pos.x + dx));
-  if (!blocked(nx, st.pos.z)) st.pos.x = nx;
-  const nz = Math.max(-95, Math.min(95, st.pos.z + dz));
-  if (!blocked(st.pos.x, nz)) st.pos.z = nz;
 
-  // 跳跃重力与落地
-  if (!st.grounded || st.pos.y > 0) {
+  // —— 加速度 / 阻尼：起步与停步平滑过渡（和平精英式手感）——
+  const tvx = hasInput ? move.x * speed : 0;
+  const tvz = hasInput ? move.z * speed : 0;
+  const resp = hasInput ? 15 : 19;
+  const kVel = 1 - Math.exp(-resp * dt);
+  st.vel.x += (tvx - st.vel.x) * kVel;
+  st.vel.z += (tvz - st.vel.z) * kVel;
+  if (!hasInput && Math.hypot(st.vel.x, st.vel.z) < 0.06) st.vel.set(0, 0, 0);
+
+  // —— 分轴碰撞位移（撞墙该轴速度清零，可贴墙滑动）——
+  const nx = Math.max(-118, Math.min(118, st.pos.x + st.vel.x * dt));
+  if (!blocked(nx, st.pos.z)) st.pos.x = nx; else st.vel.x = 0;
+  const nz = Math.max(-95, Math.min(95, st.pos.z + st.vel.z * dt));
+  if (!blocked(st.pos.x, nz)) st.pos.z = nz; else st.vel.z = 0;
+
+  // —— 地面高度（台基/台阶）与垂直运动 ——
+  const gh = groundHeightAt(st.pos.x, st.pos.z);
+  if (!st.grounded) {
     st.vy -= 18 * dt;
     st.pos.y += st.vy * dt;
-    if (st.pos.y <= 0) { st.pos.y = 0; st.vy = 0; st.grounded = true; }
+    if (st.vy <= 0 && st.pos.y <= gh) {
+      const impact = -st.vy;
+      st.pos.y = gh; st.vy = 0; st.grounded = true;
+      st.landT = 0.22;
+      st.landCount = (st.landCount || 0) + 1;
+      st.camShake = Math.min(0.16, 0.04 + impact * 0.018);
+      try { gp.playSfx('land', impact); } catch (_) {}
+    }
+  } else {
+    const dy = gh - st.pos.y;
+    if (dy > 0.001) {
+      // 上台基/台阶：快速平滑抬升（自动台阶吸附）
+      st.pos.y = damp(st.pos.y, gh, 20, dt);
+      if (gh - st.pos.y < 0.02) st.pos.y = gh;
+    } else if (dy < -0.35) {
+      // 走出高台基边缘：转为重力下落，避免悬空
+      st.grounded = false; st.vy = 0;
+    } else if (dy < -0.001) {
+      // 下小台阶：平滑落下
+      st.pos.y = damp(st.pos.y, gh, 22, dt);
+      if (st.pos.y - gh < 0.02) st.pos.y = gh;
+    }
   }
+  st.groundY = gh;
+  if (st.landT > 0) st.landT = Math.max(0, st.landT - dt);
   if (st.attackT > 0) { st.attackT -= dt; if (st.attackT < 0) st.attackT = 0; }
 
-  // 姿态判定
+  const speedH = Math.hypot(st.vel.x, st.vel.z);
+
+  // —— 姿态判定 ——
   const crouch = keys['c'] && st.grounded && !st.prone && !st.crawl;
   if (st.prone) st.pose = 'prone';
   else if (!st.grounded) st.pose = 'jump';
   else if (st.attackT > 0) st.pose = 'attack';
   else if (st.crawl) st.pose = 'crawl';
   else if (crouch) st.pose = 'crouch';
-  else if (moving) st.pose = sprint ? 'run' : 'walk';
+  else if (speedH > 0.6) st.pose = sprint ? 'run' : 'walk';
   else st.pose = 'stand';
 
-  if (moving) player.rotation.y = Math.atan2(move.x, move.z);
+  // —— 角色朝向平滑转向（最短弧插值，避免瞬切）——
+  if (speedH > 0.6) {
+    const targetFace = Math.atan2(st.vel.x, st.vel.z);
+    player.rotation.y = dampAngle(player.rotation.y, targetFace, 14, dt);
+  }
+
   player.position.copy(st.pos);
-  applyPose(player, st.pose);
+  applyPose(player, st.pose, st, dt);
   st.t = (st.t || 0) + dt;
   animatePerson(player, st.pose, st.t);
 
-  // 第三人称相机：绕角色后上方球坐标跟随，始终看向角色
+  // —— 第三人称相机：目标点平滑 + 射线防穿模 + 距离阻尼 + 奔跑 FOV + 落地震动 ——
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
-  const camDist = st.pose === 'prone' ? 3.2 : 4.2;
+  const camDistBase = st.pose === 'prone' ? 3.2 : 4.2;
   const camTarget = new THREE.Vector3(st.pos.x, st.pos.y + eyeH * 0.8, st.pos.z);
-  const horiz = camDist * Math.cos(pitch);
-  const camY = camTarget.y + camDist * Math.sin(pitch);
-  camera.position.set(camTarget.x - forward.x * horiz, camY, camTarget.z - forward.z * horiz);
-  controls.target.copy(camTarget);
-  camera.lookAt(camTarget);
+  st.camTargetCur.lerp(camTarget, 1 - Math.exp(-24 * dt));
+  const tgt = st.camTargetCur;
+
+  // —— 相机碰撞求解：沿身后方向找遮挡，距离硬约束绝不穿墙；空间局促时自动抬高俯视 ——
+  const dirFromPitch = (p) => {
+    const c = Math.cos(p), s = Math.sin(p);
+    return new THREE.Vector3(-forward.x * c, s, -forward.z * c).normalize();
+  };
+  let effPitch = pitch;
+  let finalHit = camHitDistance(tgt, dirFromPitch(effPitch), camDistBase + 0.6);
+  let safeDist = camDistBase;
+  if (finalHit !== Infinity) {
+    safeDist = Math.min(camDistBase, Math.max(0.3, finalHit - 0.32));
+    // 身后空间不足（<1.7m）：逐步抬高俯视，尝试越过檐口/墙，最多 3 次
+    for (let it = 0; it < 3 && safeDist < 1.7 && effPitch < 1.12; it++) {
+      effPitch = Math.min(1.12, effPitch + 0.24);
+      const h2 = camHitDistance(tgt, dirFromPitch(effPitch), camDistBase + 0.6);
+      if (h2 === Infinity) { safeDist = camDistBase; finalHit = Infinity; break; }
+      const sd2 = Math.min(camDistBase, Math.max(0.3, h2 - 0.32));
+      finalHit = h2;
+      if (sd2 > safeDist) safeDist = sd2;
+    }
+  }
+  const distLambda = safeDist < st.camDistCur ? 26 : 11; // 拉近快、拉远缓
+  st.camDistCur = damp(st.camDistCur, safeDist, distLambda, dt);
+  // 硬上限：实际相机距离不得超过最近遮挡面（留 0.12m 安全余量），防止平滑过渡帧穿墙黑屏
+  const hardLimit = finalHit === Infinity ? camDistBase : Math.max(0.25, finalHit - 0.12);
+  const useDist = Math.min(st.camDistCur, hardLimit);
+  const camDir = dirFromPitch(effPitch);
+  const camPos = tgt.clone().addScaledVector(camDir, useDist);
+  const camGround = groundHeightAt(camPos.x, camPos.z);
+  if (camPos.y < camGround + 0.55) camPos.y = camGround + 0.55;
+  if (st.camShake > 0) {
+    st.camShake = Math.max(0, st.camShake - dt * 0.85);
+    const s = st.camShake;
+    camPos.x += (Math.random() - 0.5) * s;
+    camPos.y += (Math.random() - 0.5) * s;
+    camPos.z += (Math.random() - 0.5) * s;
+  }
+  camera.position.copy(camPos);
+  controls.target.copy(tgt);
+  camera.lookAt(tgt);
+
+  // 奔跑 FOV 微增，强化速度感
+  const targetFov = (sprint && speedH > 1) ? 62 : 55;
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov = damp(camera.fov, targetFov, 8, dt);
+    camera.updateProjectionMatrix();
+  }
 }
 
 const btnMode = document.getElementById('btn-mode');
@@ -593,11 +778,23 @@ function setWalkMode(on) {
     camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
     let px = camera.position.x + dir.x * 3, pz = camera.position.z + dir.z * 3;
     if (blocked(px, pz)) { px = camera.position.x; pz = camera.position.z; }
-    playerState.pos.set(px, 0, pz);
-    playerState.vy = 0; playerState.grounded = true;
-    playerState.prone = false; playerState.crawl = false; playerState.attackT = 0;
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
+    const gy = groundHeightAt(px, pz);
+    playerState.pos.set(px, gy, pz);
+    playerState.vel.set(0, 0, 0);
+    playerState.vy = 0; playerState.grounded = true;
+    playerState.groundY = gy;
+    playerState.prone = false; playerState.crawl = false; playerState.attackT = 0;
+    playerState.faceYaw = yaw;
+    player.rotation.y = yaw;
+    playerState.camDistCur = 4.2;
+    playerState.camTargetCur.set(px, gy + 1.36, pz);
+    playerState.landT = 0; playerState.camShake = 0;
+    camera.fov = 55; camera.updateProjectionMatrix();
+  } else {
+    camera.fov = 55; camera.updateProjectionMatrix();
+    lookPointerId = null;
   }
   gp.setWalkMode(on);
 }
@@ -612,6 +809,9 @@ function pick(e) {
   return ray.intersectObjects(hotTargets, false);
 }
 renderer.domElement.addEventListener('click', (e) => {
+  // 拖拽转视角后松手也会触发 click，用位移/时长阈值区分"点标记"与"拖视角"
+  const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+  if (moved > 7 || performance.now() - downT > 600) return;
   const hits = pick(e);
   if (hits.length) window.YMY.openPanel(window.YMY.byId(hits[0].object.userData.sceneId));
 });
@@ -697,7 +897,13 @@ btnCinema.addEventListener('click', toggleCinema);
 window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') toggleCinema(); });
 
 /* ---------- 循环与自适应 ---------- */
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson, player, playerState, animatePerson, npcs, touch, colliders, gp };
+window.__DEBUG = {
+  scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson,
+  player, playerState, animatePerson, npcs, touch, colliders, gp,
+  keys, groundZones, cameraBlockers, groundHeightAt, blocked,
+  getYaw: () => yaw, setYaw: (v) => { yaw = v; },
+  setPitch: (v) => { pitch = v; },
+};
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
