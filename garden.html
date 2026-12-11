@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>全园漫游 · 77 景建筑复原 | 圆明园数字复原</title>
   <link rel="icon" href="assets/favicon.svg" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=25" />
   <script type="importmap">
     {
       "imports": {
@@ -22,11 +22,13 @@
       <div class="sub">圆明园 · 长春园 · 绮春园；程序化形制示意，考据依据见各景信息卡</div>
     </div>
     <div class="spacer"></div>
-    <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
-    <button class="btn" id="btn-mode">○ 环绕观察</button>
-    <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
-    <button class="btn" onclick="location.href='tour.html'">西洋楼精细页</button>
-    <button class="btn" onclick="location.href='index.html'">返回首页</button>
+    <div class="top-actions">
+      <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
+      <button class="btn" id="btn-mode">○ 环绕观察</button>
+      <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
+      <button class="btn" onclick="location.href='tour.html'">西洋楼精细页</button>
+      <button class="btn" onclick="location.href='index.html'">返回首页</button>
+    </div>
   </div>
 
   <div class="presetbar">
@@ -39,7 +41,7 @@
     <button class="btn small" id="btn-cinema">隐藏界面</button>
   </div>
 
-  <div class="walk-hint" id="walk-hint" style="display:none">WASD 移动 · Shift 奔跑 · C 蹲下 · Z 趴下/起身 · 空格跳跃 · 拖拽转视角 · 点击金色标记查看知识</div>
+  <div class="walk-hint" id="walk-hint" style="display:none">WASD 移动 · Shift 奔跑 · C 蹲下 · Z 趴下/起身 · 空格跳跃 · E 打卡/交谈/互动 · 拖拽转视角 · 点击金色标记查看知识</div>
   <div class="hintbar">环绕：左键拖拽 · 滚轮缩放 · 右键平移；行走：WASD 移动 · 拖拽转视角；点击标记查看景点考据</div>
   <div class="legend">
     <div class="row"><span class="dot cur"></span>真实 glb 模型（海晏堂 / 谐奇趣）</div>
@@ -49,6 +51,6 @@
 
   <script src="assets/data/scenes-data.js?v=10"></script>
   <script src="js/common.js?v=9"></script>
-  <script type="module" src="js/garden.js?v=22"></script>
+  <script type="module" src="js/garden.js?v=26"></script>
 </body>
 </html>
