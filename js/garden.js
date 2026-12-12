@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=19';
+import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=21';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=5';
 
@@ -38,10 +38,10 @@ controls.minDistance = 6;
 controls.maxDistance = 220;
 
 /* ---------- 光照 ---------- */
-const hemi = new THREE.HemisphereLight(0xd8e2ea, 0x5a5140, 0.95);
+const hemi = new THREE.HemisphereLight(0xd8e2ea, 0x5a5140, 1.15);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xfff1d6, 1.5);
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
 sun.position.set(70, 95, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -91,13 +91,23 @@ function patch(cx, cz, w, d, color, op = 0.5) {
   m.position.set(cx, 0.02, cz);
   scene.add(m);
 }
-patch(-40, -18, 110, 100, 0x55704a);   // 圆明园
-patch(58, -28, 80, 90, 0x6b6a4a);      // 长春园
-patch(24, 58, 90, 70, 0x6b5a44);       // 绮春园
+patch(-40, -18, 110, 100, 0x5a734c);   // 圆明园（青绿）
+patch(58, -28, 80, 90, 0x62734c);      // 长春园（略黄绿，仍属绿色系）
+patch(24, 58, 90, 70, 0x5f7048);       // 绮春园（柔和草绿，避免棕褐补丁感）
 
 /* ---------- 碰撞阻挡：建筑 AABB / 树木岩石圆 / 水面椭圆；移动分轴回退，可贴墙滑动 ---------- */
 const colliders = [];
 const PLAYER_R = 0.35;
+/* 水中岛屿的陆地排除区：水面碰撞/水域判定在此椭圆内不生效（岛台基/驳岸可站立、NPC 可活动）。
+   岛与湖岸之间仍由完整水面椭圆阻挡，保持“隔水仙岛”设定；殿身/陈设盒不受影响。 */
+const waterHoles = [];
+function inWaterHole(x, z) {
+  for (const h of waterHoles) {
+    const ex = (x - h.x) / h.rx, ez = (z - h.z) / h.rz;
+    if (ex * ex + ez * ez < 1) return true;
+  }
+  return false;
+}
 function addBox(obj, pad = 0.08) {
   obj.updateMatrixWorld(true);
   const coll = obj.userData && obj.userData.colliders;
@@ -162,7 +172,12 @@ function blocked(x, z) {
       if (dx * dx + dz * dz < rr * rr) return true;
     } else {
       const ex = (x - c.x) / (c.rx + PLAYER_R), ez = (z - c.z) / (c.rz + PLAYER_R);
-      if (ex * ex + ez * ez < 1) return true;
+      if (ex * ex + ez * ez < 1) {
+        // 水面不阻挡陆地：①岛屿排除洞 ②该点落在台基/铺地等可站立地面上（临水院落台基伸入水面椭圆时放行，
+        // 殿身/陈设/栏杆等 box/circle 仍会继续判定并阻挡）；仅开阔水面(gh=0)阻挡，保持隔水观景设定
+        if (inWaterHole(x, z) || groundHeightAt(x, z) > 0.05) continue;
+        return true;
+      }
     }
   }
   return false;
@@ -186,6 +201,7 @@ function collectGroundZones(obj) {
   obj.updateMatrixWorld(true);
   obj.traverse((o) => {
     if (!o.isMesh || !o.geometry) return;
+    if (o.userData && o.userData.noGround) return; // 陈设（桌/缸/摊/井圈/香炉等）不作为可站立地面
     const b = new THREE.Box3().setFromObject(o);
     if (b.isEmpty()) return;
     const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
@@ -291,10 +307,23 @@ SCENES.forEach((s) => {
   const Z = base.Z + (fix.dz || 0);
   spotPos[s.id] = { X, Z };
 
+  // 水中仙岛（蓬岛瑶台/方壶胜境/海岳开襟）：为岛台基/驳岸开水面排除洞，
+  // 使岛上陆地不被完整水面椭圆误判为水，NPC 可在台基/院落正常活动
+  const spIsland = classifyScene(s);
+  if (spIsland.variant === 'island') {
+    const hs = spIsland.scale || 0.9;
+    waterHoles.push({ x: X, z: Z, rx: 10 * hs, rz: 9.5 * hs });
+  } else if (spIsland.islandBase) {
+    // 九洲清晏：后湖环绕的大岛；岛基局部 29×32、中心 z=-3.8，scale0.9（世界中心 z=Z-3.42）
+    const hs = spIsland.scale || 0.9;
+    waterHoles.push({ x: X, z: Z - 3.8 * hs, rx: 15 * hs, rz: 17 * hs });
+  }
+
   // 两个 glb 已单独加载，其余生成程序化建筑
   if (s.id !== 'haiyantang' && s.id !== 'xieqiqu') {
     const b = buildBuilding(s);
-    b.position.set(X, 0, Z);
+    // 水中大岛（九洲清晏）整体抬升 0.15，使岛基顶(局部 y=0)露出后湖水面(y=0.04)
+    b.position.set(X, spIsland.islandBase ? 0.15 : 0, Z);
     scene.add(b);
     addBox(b);
     collectGroundZones(b);
@@ -327,11 +356,28 @@ const waterBodies = [
 function nearSpot(x, z, pad = 6) {
   return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
 }
+// 各景点按建筑类型/规模估算避让半径（大院落退远、村舍/山景贴近），避免树贴殿身/遮立面
+const avoidZones = SCENES.map((s) => {
+  const p = spotPos[s.id];
+  const sp = classifyScene(s);
+  const b = sp.bays || 5;
+  let r;
+  if (sp.variant === 'island') r = 10.5;
+  else if (sp.variant === 'village') r = 7.0;
+  else if (sp.variant === 'mountain') r = 7.6;
+  else if (['memorial', 'temple', 'library', 'theatre', 'fortress'].includes(sp.variant)) r = 6.2 + b * 0.85;
+  else r = 5.4 + b * 0.9; // hall / courtyard / garden / waterside / cross / western
+  return { X: p.X, Z: p.Z, r };
+});
+function nearBuilding(x, z, extra = 0) {
+  return avoidZones.some((a) => Math.hypot(a.X - x, a.Z - z) < a.r + extra);
+}
 // 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
-for (let i = 0; i < 84; i++) {
+for (let i = 0; i < 110; i++) {
   const x = (Math.random() - 0.5) * 240;
   const z = (Math.random() - 0.5) * 200;
-  if (nearSpot(x, z, 8)) continue;
+  // 避让建筑与水面（避免杂树种进湖里，树干从水中伸出）
+  if (nearBuilding(x, z, 1.2) || inWater(x, z)) continue;
   const kind = Math.random() < 0.15 ? 'blossom' : ['pine', 'plane'][i % 2];
   const t = makeTree(kind, 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
@@ -345,28 +391,35 @@ waterBodies.forEach((wb) => {
     const rr = wb.r * 1.12;
     const x = wb.x + Math.cos(a) * rr * wb.sx;
     const z = wb.z + Math.sin(a) * rr * wb.sz;
-    if (nearSpot(x, z, 6)) continue;
+    if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
     const t = makeTree('willow', 0.8 + Math.random() * 0.4);
     t.position.set(x, 0, z);
     scene.add(t);
   }
 });
-// 点位配树：寺/庙松柏，村/山杂树，临水垂柳；离建筑稍远，不遮正立面
+// 点位配树：寺/庙松柏，村/山杂树（村落配花树），临水垂柳；退到台基/配殿外缘之外，不遮正立面
 SCENES.forEach((s) => {
   const p = spotPos[s.id];
   const sp = classifyScene(s);
+  const zone = avoidZones.find((a) => a.X === p.X && a.Z === p.Z);
+  const baseR = zone ? zone.r : 9;
   let kind = 'pine';
-  if (['village', 'mountain', 'garden'].includes(sp.variant)) kind = 'plane';
+  if (sp.variant === 'village') kind = Math.random() < 0.55 ? 'blossom' : 'plane';
+  else if (['mountain', 'garden'].includes(sp.variant)) kind = 'plane';
   else if (sp.variant === 'waterside' || sp.variant === 'island') kind = 'willow';
   else if (['temple', 'memorial'].includes(sp.variant)) kind = 'pine';
-  const ang = Math.random() * Math.PI * 2;
-  const off = 7.5 + Math.random() * 2;
-  const x = p.X + Math.cos(ang) * off;
-  const z = p.Z + Math.sin(ang) * off;
-  if (!nearSpot(x, z, 4)) {
-    const t = makeTree(kind, 0.6 + Math.random() * 0.4);
-    t.position.set(x, 0, z);
-    scene.add(t);
+  // 村落/山景配 2 棵，其余 1 棵；角度错开，避免都落在正立面
+  const count = sp.variant === 'village' ? 2 : 1;
+  for (let k = 0; k < count; k++) {
+    const ang = Math.random() * Math.PI * 2 + k * 2.1;
+    const off = baseR + 2.2 + Math.random() * 2.6;
+    const x = p.X + Math.cos(ang) * off;
+    const z = p.Z + Math.sin(ang) * off;
+    if (!nearBuilding(x, z, 0) && !inWater(x, z)) {
+      const t = makeTree(kind, 0.6 + Math.random() * 0.4);
+      t.position.set(x, 0, z);
+      scene.add(t);
+    }
   }
 });
 for (let i = 0; i < 26; i++) {
@@ -378,91 +431,356 @@ for (let i = 0; i < 26; i++) {
 
 /* ---------- 清代人物 NPC（管家 / 丫鬟 / 伙计 / 游人，沿街往返走动干活） ---------- */
 function inWater(x, z) {
+  if (inWaterHole(x, z)) return false; // 岛上陆地/台基不算水域
+  // 台基/岛基/铺地等可站立地面（gh>0.05）即使伸入水面椭圆也不算水域，
+  // 与 blocked() 水面分支的放行保持一致（如九洲清晏后湖大岛的矩形岛基角部）。
+  if (groundHeightAt(x, z) > 0.05) return false;
   return waterBodies.some((w) => {
     const ex = (x - w.x) / (w.r * w.sx), ez = (z - w.z) / (w.r * w.sz);
     return ex * ex + ez * ez < 0.9;
   });
 }
-function roleFor(sp) {
-  // 管家 official：正殿/祠堂；丫鬟 lady：临水/岛屿；伙计 attendant：寺院/村落；其余游人 guest
-  if (sp.variant === 'memorial' || sp.variant === 'hall') return Math.random() < 0.5 ? 'official' : 'attendant';
-  if (sp.variant === 'temple') return 'attendant';
-  if (sp.variant === 'waterside' || sp.variant === 'island') return Math.random() < 0.6 ? 'lady' : 'guest';
-  if (['village', 'mountain', 'garden'].includes(sp.variant)) return Math.random() < 0.6 ? 'attendant' : 'guest';
-  return 'guest';
+/* 按景点形制分配清代角色：官员/伙计/宫女/游人/商贩/侍卫/孩童，形成生活群像 */
+function pickRole(sp) {
+  const r = Math.random();
+  switch (sp.variant) {
+    case 'memorial':
+      return r < 0.45 ? 'official' : r < 0.8 ? 'attendant' : 'guard';
+    case 'temple':
+      return r < 0.55 ? 'attendant' : r < 0.8 ? 'guard' : 'guest';
+    case 'theatre':
+      return r < 0.45 ? 'vendor' : r < 0.8 ? 'guest' : 'attendant';
+    case 'village':
+      return r < 0.38 ? 'attendant' : r < 0.66 ? 'child' : r < 0.88 ? 'vendor' : 'guest';
+    case 'waterside':
+    case 'island':
+      return r < 0.6 ? 'lady' : 'guest';
+    case 'fortress':
+      return r < 0.7 ? 'guard' : 'attendant';
+    case 'library':
+      return r < 0.5 ? 'attendant' : 'guest';
+    case 'mountain':
+    case 'garden':
+      return r < 0.4 ? 'attendant' : 'guest';
+    default: // hall
+      return r < 0.35 ? 'official' : r < 0.6 ? 'attendant' : r < 0.85 ? 'guest' : 'vendor';
+  }
+}
+/* 角色 → 行为模式：侍卫站岗、商贩劳作、孩童奔跑、宫女/游人驻足观景、其余巡行 */
+function behaviorFor(role, sp) {
+  if (role === 'guard') return 'guard';
+  if (role === 'vendor') return 'work';
+  if (role === 'child') return 'play';
+  if (role === 'lady') return 'browse';
+  if (role === 'attendant') return ['village', 'temple', 'library'].includes(sp.variant) ? 'work' : 'patrol';
+  if (role === 'official') return 'patrol';
+  return Math.random() < 0.5 ? 'browse' : 'patrol';
 }
 const PEOPLE_SKIP_SUB = ['pond', 'hill', 'wall'];
 const npcs = [];
 
 function pickNpcTarget(home, r) {
-  for (let t = 0; t < 6; t++) {
+  for (let t = 0; t < 8; t++) {
     const a = Math.random() * Math.PI * 2;
     const rr = r * (0.4 + Math.random() * 0.6);
     const x = home.X + Math.cos(a) * rr;
     const z = home.Z + Math.sin(a) * rr;
-    if (!inWater(x, z) && !nearSpot(x, z, 1.6)) return { X: x, Z: z };
+    // 避开水面、建筑中心与新增陈设碰撞盒（blocked 含建筑/陈设/树/水椭圆）
+    if (!inWater(x, z) && !nearSpot(x, z, 1.6) && !blocked(x, z)) return { X: x, Z: z };
+  }
+  // 兜底：螺旋扩大搜索，避免 fallback 到可能落在殿身/陈设盒内的 home 中心
+  for (let rad = r * 0.5; rad <= r + 4; rad += 0.8) {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 + rad;
+      const x = home.X + Math.cos(a) * rad, z = home.Z + Math.sin(a) * rad;
+      if (!inWater(x, z) && !nearSpot(x, z, 1.2) && !blocked(x, z)) return { X: x, Z: z };
+    }
   }
   return { X: home.X, Z: home.Z };
+}
+
+/* 解卡：NPC 出生/被挤入碰撞盒时，螺旋搜索最近的无碰撞点推出，避免分轴移动死锁 */
+function unstickNpc(n) {
+  const p = n.g.position;
+  if (!blocked(p.x, p.z)) return false;
+  // 半径覆盖大殿身 footprint（半宽可达 5m）+ 碰撞膨胀，确保能逃出深盒
+  for (let rad = 0.35; rad <= 7.0; rad += 0.35) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const x = p.x + Math.cos(a) * rad, z = p.z + Math.sin(a) * rad;
+      if (!blocked(x, z) && !inWater(x, z)) {
+        p.x = x; p.z = z; n.stuck = 0;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 SCENES.forEach((s) => {
   const p = spotPos[s.id];
   const sp = classifyScene(s);
   if (sp.variant === 'western' && PEOPLE_SKIP_SUB.includes(sp.westSub)) return;
-  const crowd = ['memorial', 'theatre'].includes(sp.variant) ? 2 : 1;
+  // 祖庙/戏台/村落多一人，营造热闹生活气；其余 1 人
+  const crowd = ['memorial', 'theatre', 'village'].includes(sp.variant) ? 2 : 1;
   const roam = ['village', 'mountain', 'garden'].includes(sp.variant) ? 6.5 : 4.5;
   for (let i = 0; i < crowd; i++) {
     const home = { X: p.X, Z: p.Z };
     const start = pickNpcTarget(home, roam);
-    const role = roleFor(sp);
+    const role = pickRole(sp);
+    const behavior = behaviorFor(role, sp);
     const person = makePerson(role);
-    person.position.set(start.X, 0, start.Z);
+    person.position.set(start.X, groundHeightAt(start.X, start.Z), start.Z);
     person.rotation.y = Math.random() * Math.PI * 2;
     scene.add(person);
+    // 站岗/劳作的固定锚点：出生点附近找一个无碰撞点（可在台明/月台）
+    const anchor = (behavior === 'guard' || behavior === 'work') ? pickNpcTarget(home, 3.2) : null;
+    const speed = role === 'child' ? 2.4 + Math.random() * 0.8
+      : role === 'official' ? 0.95 + Math.random() * 0.3
+      : role === 'guard' ? 0
+      : 1.05 + Math.random() * 0.7;
     npcs.push({
-      g: person, home, role, sceneId: s.id, target: pickNpcTarget(home, roam),
-      state: 'idle', wait: 1 + Math.random() * 3,
-      speed: 1.1 + Math.random() * 0.7, roam, t: Math.random() * 10, pose: 'stand'
+      g: person, home, role, sceneId: s.id, behavior,
+      anchor: anchor || { X: start.X, Z: start.Z },
+      target: pickNpcTarget(home, roam),
+      state: behavior === 'guard' ? 'guard' : 'idle',
+      wait: 1 + Math.random() * 3,
+      speed, roam, t: Math.random() * 10,
+      pose: behavior === 'guard' ? 'guard' : 'stand',
+      stuck: 0, lookAtPlayer: false, bubbleT: 2 + Math.random() * 6,
+      faceYaw: person.rotation.y, _bubble: null
     });
   }
 });
 
-/* NPC 巡逻状态机：停留张望 → 走向下一处 → 到达再停留；步行摆臂摆腿 */
+/* ---------- NPC 行为树：站岗/劳作/奔跑/观景/巡行 + 碰撞避让 + 玩家视线 ---------- */
+
+/* NPC 分轴碰撞移动：撞建筑/陈设/水面则该轴回退，累计卡住时间用于重选目标 */
+function npcMove(n, vx, vz, dt) {
+  const p = n.g.position;
+  const nx = p.x + vx * dt, nz = p.z + vz * dt;
+  let moved = false;
+  if (!blocked(nx, p.z)) { p.x = nx; moved = true; }
+  if (!blocked(p.x, nz)) { p.z = nz; moved = true; }
+  if (moved) n.stuck = Math.max(0, n.stuck - dt * 2.5);
+  else n.stuck += dt;
+  return moved;
+}
+
+/* NPC 之间软分离，避免重叠扎堆（O(n²)，n≈80 可接受） */
+function separateNpcs() {
+  const minD = 0.72;
+  for (let i = 0; i < npcs.length; i++) {
+    const a = npcs[i].g.position;
+    for (let j = i + 1; j < npcs.length; j++) {
+      const b = npcs[j].g.position;
+      const dx = a.x - b.x, dz = a.z - b.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 1e-4 && d2 < minD * minD) {
+        const d = Math.sqrt(d2), push = (minD - d) / 2, ux = dx / d, uz = dz / d;
+        const ax = a.x + ux * push, az = a.z + uz * push;
+        if (!blocked(ax, az)) { a.x = ax; a.z = az; }
+        const bx = b.x - ux * push, bz = b.z - uz * push;
+        if (!blocked(bx, bz)) { b.x = bx; b.z = bz; }
+      }
+    }
+  }
+}
+
+/* 商贩吆喝气泡（canvas sprite 池，头顶短暂显示） */
+const BUBBLE_LINES = ['热茶——滚烫的热茶！', '糖葫芦——又甜又酸！', '刚出锅的包子嘞——', '桂花糕——香甜软糯！', '绣花帕子，瞧一瞧！', '卖花嘞——新鲜的花！', '热汤面——', '新鲜果子嘞！'];
+const bubblePool = [];
+function getBubble() {
+  let b = bubblePool.find((x) => !x.sp.visible);
+  if (b) return b;
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 96;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(3.4, 1.28, 1);
+  sp.visible = false;
+  scene.add(sp);
+  b = { sp, cv, ctx: cv.getContext('2d'), tex, life: 0 };
+  bubblePool.push(b);
+  return b;
+}
+function showBubble(n, text) {
+  const b = getBubble();
+  const ctx = b.ctx;
+  ctx.clearRect(0, 0, 256, 96);
+  ctx.fillStyle = 'rgba(255,250,238,0.96)';
+  ctx.strokeStyle = '#a83a2c';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(8, 14, 240, 68, 18);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#5a2a1e';
+  ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 49);
+  b.tex.needsUpdate = true;
+  b.sp.visible = true;
+  b.sp.material.opacity = 1;
+  b.life = 2.6;
+  b.sp.position.set(n.g.position.x, 2.15, n.g.position.z);
+  n._bubble = b;
+}
+function updateBubbles(dt) {
+  for (const b of bubblePool) {
+    if (!b.sp.visible) continue;
+    b.life -= dt;
+    if (b.life <= 0) { b.sp.visible = false; continue; }
+    b.sp.material.opacity = Math.min(1, b.life / 0.5);
+  }
+}
+
+/* NPC 行为树主循环 */
 function updateNpcs(dt) {
+  const px = playerState.pos.x, pz = playerState.pos.z;
   for (const n of npcs) {
     n.t += dt;
-    // 正在与玩家对话的 NPC 原地停留并面向玩家
+    const p = n.g.position;
+    const dPlayer = Math.hypot(px - p.x, pz - p.z);
+
+    // 正在与玩家对话：原地停留并面向玩家（最高优先）
     if (typeof gp !== 'undefined' && gp && gp.talkingNpc === n) {
       n.pose = 'stand';
-      n.g.rotation.y = Math.atan2(playerState.pos.x - n.g.position.x, playerState.pos.z - n.g.position.z);
+      n.g.rotation.y = Math.atan2(px - p.x, pz - p.z);
       animatePerson(n.g, 'stand', n.t);
       continue;
     }
-    const dx = n.target.X - n.g.position.x;
-    const dz = n.target.Z - n.g.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (n.state === 'idle') {
-      n.pose = 'stand';
-      n.wait -= dt;
-      if (n.wait <= 0) {
-        n.target = pickNpcTarget(n.home, n.roam);
-        n.state = 'walk';
+
+    // 玩家靠近：视线跟随；过近时停下让路（玩家可绕行，NPC 不与玩家硬碰撞）
+    n.lookAtPlayer = dPlayer < 5.5;
+    const yieldToPlayer = dPlayer < 1.7;
+
+    if (n.behavior === 'guard') {
+      // 站岗：固定锚点，玩家靠近时转身注视
+      n.pose = 'guard';
+      const targetYaw = n.lookAtPlayer ? Math.atan2(px - p.x, pz - p.z) : n.faceYaw;
+      n.g.rotation.y = dampAngle(n.g.rotation.y, targetYaw, 8, dt);
+    } else if (n.behavior === 'work') {
+      // 劳作：锚点附近小范围往返，到点做劳作姿态
+      if (n.state === 'idle') {
+        n.pose = 'work';
+        n.wait -= dt;
+        if (n.wait <= 0) {
+          const a = Math.random() * Math.PI * 2, rr = 0.6 + Math.random() * 1.1;
+          const tx = n.anchor.X + Math.cos(a) * rr, tz = n.anchor.Z + Math.sin(a) * rr;
+          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
+          n.state = 'walk';
+        }
+      } else {
+        const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.35 || n.stuck > 0.8) {
+          n.state = 'idle'; n.wait = 2.2 + Math.random() * 2.5; n.pose = 'work';
+        } else if (!yieldToPlayer) {
+          n.pose = 'walk';
+          if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
+            n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(dx, dz), 10, dt);
+          }
+        } else { n.pose = 'work'; }
+      }
+      if (n.role === 'vendor') {
+        n.bubbleT -= dt;
+        if (n.bubbleT <= 0) {
+          showBubble(n, BUBBLE_LINES[Math.floor(Math.random() * BUBBLE_LINES.length)]);
+          n.bubbleT = 7 + Math.random() * 6;
+        }
+      }
+    } else if (n.behavior === 'play') {
+      // 孩童：家附近快速奔跑，短停
+      if (n.state === 'idle') {
+        n.pose = 'stand';
+        n.wait -= dt;
+        if (n.wait <= 0) {
+          const a = Math.random() * Math.PI * 2, rr = 1.5 + Math.random() * 2.2;
+          const tx = n.home.X + Math.cos(a) * rr, tz = n.home.Z + Math.sin(a) * rr;
+          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
+          n.state = 'walk';
+        }
+      } else {
+        const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.4 || n.stuck > 0.7) {
+          n.state = 'idle'; n.wait = 0.5 + Math.random() * 1.0; n.pose = 'stand';
+        } else if (!yieldToPlayer) {
+          n.pose = 'run';
+          if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
+            n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(dx, dz), 12, dt);
+          }
+        } else { n.pose = 'stand'; }
+      }
+    } else if (n.behavior === 'browse') {
+      // 驻足观景：缓慢走到观景点，停留较久并面向景点中心
+      if (n.state === 'idle') {
+        n.pose = 'stand';
+        n.wait -= dt;
+        if (n.wait <= 0) {
+          const a = Math.random() * Math.PI * 2, rr = 1.5 + Math.random() * 2.5;
+          const tx = n.home.X + Math.cos(a) * rr, tz = n.home.Z + Math.sin(a) * rr;
+          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
+          n.state = 'walk';
+        }
+      } else {
+        const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.4 || n.stuck > 0.8) {
+          n.state = 'idle'; n.wait = 3.5 + Math.random() * 3.5; n.pose = 'stand';
+          n.faceYaw = Math.atan2(n.home.X - p.x, n.home.Z - p.z);
+        } else if (!yieldToPlayer) {
+          n.pose = 'walk';
+          if (npcMove(n, dx / dist * n.speed * 0.7, dz / dist * n.speed * 0.7, dt)) {
+            n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(dx, dz), 8, dt);
+          }
+        } else { n.pose = 'stand'; }
       }
     } else {
-      if (dist < 0.4) {
-        n.state = 'idle';
-        n.wait = 2 + Math.random() * 3.5;
+      // patrol 巡行/闲逛（官员/游人/伙计）
+      if (n.state === 'idle') {
         n.pose = 'stand';
+        n.wait -= dt;
+        if (n.wait <= 0) { n.target = pickNpcTarget(n.home, n.roam); n.state = 'walk'; }
       } else {
-        n.pose = 'walk';
-        const step = n.speed * dt;
-        n.g.position.x += (dx / dist) * step;
-        n.g.position.z += (dz / dist) * step;
-        n.g.rotation.y = Math.atan2(dx, dz);
+        const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.4 || n.stuck > 0.9) {
+          n.state = 'idle'; n.wait = 2 + Math.random() * 3.5; n.pose = 'stand';
+        } else if (!yieldToPlayer) {
+          n.pose = 'walk';
+          if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
+            n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(dx, dz), 10, dt);
+          }
+        } else { n.pose = 'stand'; }
       }
     }
+
     animatePerson(n.g, n.pose, n.t);
+
+    // 玩家靠近：头部转向玩家（覆盖动画内置的头部摆动）
+    if (n.lookAtPlayer) {
+      const parts = n.g.userData.parts;
+      if (parts && parts.head) {
+        const worldYaw = Math.atan2(px - p.x, pz - p.z);
+        let local = worldYaw - n.g.rotation.y;
+        while (local > Math.PI) local -= Math.PI * 2;
+        while (local < -Math.PI) local += Math.PI * 2;
+        parts.head.rotation.y = damp(parts.head.rotation.y, local, 12, dt);
+      }
+    }
+
+    // 误入碰撞盒（出生点/被挤）时立即推出，避免卡死
+    unstickNpc(n);
+
+    // 脚下贴合台基/台阶高度（NPC 可自然上下台明，不陷地）
+    const gh = groundHeightAt(p.x, p.z);
+    p.y = damp(p.y, gh, 16, dt);
+
+    // 吆喝气泡跟随头顶
+    if (n._bubble && n._bubble.sp.visible) {
+      n._bubble.sp.position.set(p.x, 2.15, p.z);
+    }
   }
+  separateNpcs();
+  updateBubbles(dt);
 }
 
 /* ---------- 第三人称行走漫游（玩家角色 + 动作姿态） ---------- */
@@ -487,6 +805,12 @@ function camHitDistance(origin, dir, far) {
     if (h.point.y < origin.y - 0.25) continue; // 脚下台基/地面不挡相机
     const ob = h.object;
     if (ob && ob.isMesh) {
+      // 陈设（桌/缸/摊/井圈/香炉等）标记 noCamBlock：不参与相机拉近，避免矮大物件把相机拽到贴脸
+      let noBlock = false;
+      for (let p = ob; p; p = p.parent) {
+        if (p.userData && p.userData.noCamBlock) { noBlock = true; break; }
+      }
+      if (noBlock) continue;
       const bb = new THREE.Box3().setFromObject(ob);
       const horiz = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
       const vert = bb.max.y - bb.min.y;
@@ -565,7 +889,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
 /* 视角拖拽：按 pointerId 跟踪，支持移动端左摇杆 + 右半屏视角双指；触屏灵敏度略高。
-   downX/downT 在任何模式都记录，供 click 区分"点标记"与"拖视角"。 */
+   downX/downT 在任何模式都记录，供 click 区分「点标记」与「拖视角」。 */
 let lookPointerId = null, lookLastX = 0, lookLastY = 0;
 let downX = 0, downY = 0, downT = 0;
 function onPointerDown(e) {
@@ -809,7 +1133,7 @@ function pick(e) {
   return ray.intersectObjects(hotTargets, false);
 }
 renderer.domElement.addEventListener('click', (e) => {
-  // 拖拽转视角后松手也会触发 click，用位移/时长阈值区分"点标记"与"拖视角"
+  // 拖拽转视角后松手也会触发 click，用位移/时长阈值区分「点标记」与「拖视角」
   const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
   if (moved > 7 || performance.now() - downT > 600) return;
   const hits = pick(e);
@@ -898,9 +1222,10 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
-  scene, camera, controls, mixers, THREE, walk, spotPos, classifyScene, makePerson,
+  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson,
   player, playerState, animatePerson, npcs, touch, colliders, gp,
-  keys, groundZones, cameraBlockers, groundHeightAt, blocked,
+  keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
+  unstickNpc, pickNpcTarget,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
   setPitch: (v) => { pitch = v; },
 };
