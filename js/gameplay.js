@@ -31,6 +31,51 @@ const MAIN_QUEST = [
   { id: 'haiyantang', name: '海晏堂', hint: '西洋楼水力钟，十二兽首' },
 ];
 
+/* 诗签收集：十枚园中诗签（游戏原创短句，非御制原文），散落各景殿前 */
+const POEM_TOKENS = [
+  { sceneId: 'zhengdaguangming', title: '正大光明', poem: '正大光明殿，煌煌帝座尊。' },
+  { sceneId: 'jiuzhou', title: '九洲清晏', poem: '九洲清晏日，一碧浸瑶台。' },
+  { sceneId: 'hongciyonghu', title: '鸿慈永祜', poem: '鸿慈昭永祜，祖德沛无疆。' },
+  { sceneId: 'haiyantang', title: '海晏堂', poem: '海晏河清日，兽首报时辰。' },
+  { sceneId: 'pengdao', title: '蓬岛瑶台', poem: '蓬岛瑶台近，仙风隔水闻。' },
+  { sceneId: 'xinghuachunguan', title: '杏花春馆', poem: '杏花春雨里，村舍起炊烟。' },
+  { sceneId: 'wulingchunse', title: '武陵春色', poem: '武陵花径远，春色满桃源。' },
+  { sceneId: 'shangxiatiantian', title: '上下天光', poem: '上下天光接，一湖明镜开。' },
+  { sceneId: 'xieqiqu', title: '谐奇趣', poem: '谐奇开异趣，水法喷珠玑。' },
+  { sceneId: 'wanfang', title: '万方安和', poem: '万方安和处，卍字水中央。' },
+];
+
+/* 支线任务：复用打卡 / 交谈 / 诗签计数，完成即解锁成就 */
+const SIDE_QUESTS = [
+  { key: 'poem', name: '诗签拾遗', goal: 5, get: (s) => (s.poems || []).length, desc: '收录 5 枚诗签' },
+  { key: 'talk', name: '广结善缘', goal: 3, get: (s) => s.talks || 0, desc: '与 3 位人物交谈' },
+  { key: 'seal', name: '初入园林', goal: 10, get: (s) => s.checkins.length, desc: '打卡 10 处景点' },
+];
+
+(function injectGpStyle(){
+  if (document.getElementById('gp-style')) return;
+  var st = document.createElement('style');
+  st.id = 'gp-style';
+  st.textContent = [
+    '.gp-count-poem{color:#f3d98b !important;}',
+    '.gp-side{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(18,26,22,.74);border:1px solid rgba(201,163,92,.35);font-size:12px;line-height:1.55;color:#d8d2c0;backdrop-filter:blur(4px);}',
+    '.gp-side-title{color:#c9a35c;font-weight:700;margin-bottom:3px;letter-spacing:1px;}',
+    '.gp-side-row{display:flex;justify-content:space-between;gap:8px;}',
+    '.gp-side-row.done{color:#8fd6a8;}',
+    '.gp-side-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin:2px 0 6px;overflow:hidden;}',
+    '.gp-side-bar i{display:block;height:100%;background:linear-gradient(90deg,#c9a35c,#f3d98b);border-radius:2px;}',
+    '.gp-achv{position:fixed;left:50%;top:16%;transform:translate(-50%,-18px);z-index:9999;opacity:0;pointer-events:none;transition:all .45s cubic-bezier(.2,.9,.3,1.2);}',
+    '.gp-achv.show{opacity:1;transform:translate(-50%,0);}',
+    '.gp-achv-card{display:flex;align-items:center;gap:14px;padding:14px 24px 14px 16px;border-radius:14px;background:linear-gradient(135deg,rgba(48,39,22,.97),rgba(26,33,28,.97));border:1px solid rgba(243,217,139,.7);box-shadow:0 12px 40px rgba(0,0,0,.55),0 0 26px rgba(243,217,139,.2);min-width:300px;}',
+    '.gp-achv-seal{width:54px;height:54px;flex:0 0 54px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:26px;color:#f6e3b0;background:linear-gradient(135deg,#a8332a,#7c1f18);border:2px solid #e8c878;box-shadow:inset 0 0 10px rgba(0,0,0,.4);}',
+    '.gp-achv-tag{font-size:11px;letter-spacing:3px;color:#c9a35c;}',
+    '.gp-achv-name{font-size:19px;font-weight:800;color:#f6e3b0;margin:2px 0;}',
+    '.gp-achv-desc{font-size:12.5px;color:#cfc8b4;}',
+    '.gp-toast-poem{border-color:rgba(243,217,139,.75) !important;color:#f6e3b0 !important;}'
+  ].join('\n');
+  document.head.appendChild(st);
+})();
+
 /* 各角色生活台词（清代圆明园日常气息，按 role 分组；可被景点定制覆盖） */
 const NPC_LINES = {
   attendant: [
@@ -94,10 +139,10 @@ function loadSave() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) return Object.assign({
-      checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [],
+      checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [],
     }, JSON.parse(raw));
   } catch (_) { /* 隐私模式等场景下静默降级 */ }
-  return { checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [] };
+  return { checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [] };
 }
 function persist(save) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (_) {}
@@ -135,6 +180,7 @@ export function createGameplay(opts = {}) {
         <div class="gp-quest-title"><span class="gp-quest-dot"></span><span id="gp-quest-name">寻访圆明园</span></div>
         <div class="gp-quest-sub" id="gp-quest-sub">—</div>
         <div class="gp-quest-dist" id="gp-quest-dist"></div>
+        <div class="gp-side" id="gp-side"></div>
       </div>
       <div class="gp-compass" id="gp-compass">
         <div class="gp-compass-strip" id="gp-compass-strip"></div>
@@ -149,6 +195,7 @@ export function createGameplay(opts = {}) {
         <div class="gp-counts">
           <span class="gp-count" id="gp-count-seal">印章 0/77</span>
           <span class="gp-count" id="gp-count-talk">交谈 0</span>
+          <span class="gp-count gp-count-poem" id="gp-count-poem">诗签 0/10</span>
         </div>
         <div class="gp-mini-btns">
           <button class="gp-mini-btn" id="gp-sound" type="button">音效 开</button>
@@ -177,6 +224,17 @@ export function createGameplay(opts = {}) {
 
     <div class="gp-toasts" id="gp-toasts"></div>
 
+    <div class="gp-achv" id="gp-achv">
+      <div class="gp-achv-card">
+        <div class="gp-achv-seal">印</div>
+        <div class="gp-achv-body">
+          <div class="gp-achv-tag">成就解锁</div>
+          <div class="gp-achv-name" id="gp-achv-name"></div>
+          <div class="gp-achv-desc" id="gp-achv-desc"></div>
+        </div>
+      </div>
+    </div>
+
     <button class="gp-touch-interact" id="gp-touch-interact" type="button">互动</button>
 
     <div class="gp-intro" id="gp-intro" style="display:none">
@@ -204,6 +262,8 @@ export function createGameplay(opts = {}) {
   const elPrompt = $('gp-prompt'), elPromptText = $('gp-prompt-text');
   const elDialog = $('gp-dialog'), elDlgName = $('gp-dialog-name'), elDlgRole = $('gp-dialog-role'), elDlgText = $('gp-dialog-text');
   const elToasts = $('gp-toasts');
+  const elPoem = $('gp-count-poem'), elSide = $('gp-side');
+  const elAchv = $('gp-achv'), elAchvName = $('gp-achv-name'), elAchvDesc = $('gp-achv-desc');
   const elIntro = $('gp-intro');
   const elTouchInteract = $('gp-touch-interact');
   const elSound = $('gp-sound'), elHelp = $('gp-help');
@@ -335,12 +395,126 @@ export function createGameplay(opts = {}) {
       if (save.checkins.length === n) unlockAchievement('seal_' + n);
     });
   }
+  /* ---------------- 成就弹窗 + 诗签收集 + 支线 ---------------- */
+  const ACHV_INFO = {
+    main_done: { name: '寻访圆明园', desc: '走完前朝—寝宫—祖庙—西洋楼主线' },
+    seal_10: { name: '初入园林', desc: '打卡 10 处景点' },
+    seal_30: { name: '游园半百', desc: '打卡 30 处景点' },
+    seal_77: { name: '全园尽览', desc: '集齐 77 景印章' },
+    talk_3: { name: '广结善缘', desc: '与 3 位园中人物交谈' },
+    poem_5: { name: '诗笺半卷', desc: '收录 5 枚圆明园诗签' },
+    poem_10: { name: '诗满圆明园', desc: '集齐 10 枚园中诗签' },
+  };
+  let achvTimer = null;
+  function showAchievementModal(name, desc) {
+    if (!elAchv) { toast(name, 'achv'); return; }
+    elAchvName.textContent = name;
+    elAchvDesc.textContent = desc || '';
+    elAchv.classList.add('show');
+    try { sfx.quest(); } catch (_) {}
+    if (achvTimer) clearTimeout(achvTimer);
+    achvTimer = setTimeout(() => elAchv.classList.remove('show'), 3200);
+  }
   function unlockAchievement(key) {
     if (save.achievements.includes(key)) return;
     save.achievements.push(key);
     persist(save);
-    const names = { main_done: '成就 · 寻访圆明园', seal_10: '成就 · 初入园林（10 景）', seal_30: '成就 · 游园半百（30 景）', seal_77: '成就 · 全园尽览（77 景）' };
-    toast(names[key] || '成就解锁', 'achv');
+    const info = ACHV_INFO[key] || { name: '成就解锁', desc: '' };
+    showAchievementModal(info.name, info.desc);
+  }
+
+  const poemMeshes = [];
+  // 诗签落点避让：只避开建筑实体 box 与陈设 circle（水面 ellipse 不拦，临水台基可放）
+  function insidePoemCollider(x, z, pad) {
+    for (const c of colliders) {
+      if (c.kind === 'circle') {
+        if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return true;
+      } else if (c.kind === 'box' || !c.kind) {
+        if (x > c.minX - pad && x < c.maxX + pad && z > c.minZ - pad && z < c.maxZ + pad) return true;
+      }
+    }
+    return false;
+  }
+  // 从殿心沿正南（殿前）由近及远找第一个不被建筑/陈设占据的空地，再试东南/西南/殿后
+  function findPoemSpot(p) {
+    const cand = [];
+    [6, 8, 10, 12, 14, 16, 18].forEach((dz) => cand.push([0, dz]));
+    [8, 10, 12, 14].forEach((dz) => { cand.push([5, dz]); cand.push([-5, dz]); });
+    [-6, -8, -10].forEach((dz) => cand.push([0, dz]));
+    for (const [dx, dz] of cand) {
+      const x = p.X + dx, z = p.Z + dz;
+      if (x < world.minX + 2 || x > world.maxX - 2 || z < world.minZ + 2 || z > world.maxZ - 2) continue;
+      if (!insidePoemCollider(x, z, 0.9)) return { x, z };
+    }
+    return { x: p.X, z: p.Z + 8 };
+  }
+  function createPoemTokens() {
+    if (!scene || !spotPos) return;
+    POEM_TOKENS.forEach((tok, i) => {
+      const p = spotPos[tok.sceneId];
+      if (!p) return;
+      const spot = findPoemSpot(p);
+      const g = new THREE.Group();
+      const paper = new THREE.Mesh(
+        new THREE.BoxGeometry(0.66, 0.92, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0xf7efd8, roughness: 0.55, emissive: 0x9a7428, emissiveIntensity: 0.45 })
+      );
+      g.add(paper);
+      const rodMat = new THREE.MeshStandardMaterial({ color: 0xe0b95e, roughness: 0.3, metalness: 0.55 });
+      const rodGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.84, 10);
+      const rodTop = new THREE.Mesh(rodGeo, rodMat); rodTop.rotation.z = Math.PI / 2; rodTop.position.y = 0.5; g.add(rodTop);
+      const rodBot = new THREE.Mesh(rodGeo, rodMat); rodBot.rotation.z = Math.PI / 2; rodBot.position.y = -0.5; g.add(rodBot);
+      // 顶部旋转金菱形（收集物信标）
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.22, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xf3c95a, emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.3 })
+      );
+      gem.position.y = 1.05; g.add(gem);
+      // 高光柱（远处可见）
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.62, 8.0, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xf3d98b, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      beam.position.y = 3.9; g.add(beam);
+      g.position.set(spot.x, 2.0, spot.z);
+      g.userData.baseY = 2.0; g.userData.phase = i * 0.7; g.userData.beam = beam; g.userData.gem = gem;
+      scene.add(g);
+      const collected = (save.poems || []).includes(tok.sceneId);
+      if (collected) g.visible = false;
+      poemMeshes.push({ tok, g, beam, gem, x: spot.x, z: spot.z, collected });
+      addInteractable({
+        kind: 'poem', id: tok.sceneId, x: spot.x, z: spot.z, radius: 3.6,
+        label: () => `拾取诗签 · ${tok.title}`,
+        onInteract: () => collectPoem(tok.sceneId),
+      });
+    });
+  }
+  function collectPoem(sceneId) {
+    ensureAudio();
+    save.poems = save.poems || [];
+    if (save.poems.includes(sceneId)) { sfx.click(); return; }
+    const tok = POEM_TOKENS.find((t) => t.sceneId === sceneId);
+    save.poems.push(sceneId);
+    persist(save);
+    const pm = poemMeshes.find((m) => m.tok.sceneId === sceneId);
+    if (pm) { pm.collected = true; pm.g.visible = false; }
+    refreshCounts();
+    try { sfx.chime(); } catch (_) {}
+    try { floatText({ x: pm ? pm.g.position.x : 0, z: pm ? pm.g.position.z : 0 }, '诗签 +1', '#f3d98b'); } catch (_) {}
+    toast(`收录诗签 · ${tok ? tok.title : ''}（${save.poems.length}/${POEM_TOKENS.length}）`, 'poem');
+    if (save.poems.length === 5) unlockAchievement('poem_5');
+    if (save.poems.length === POEM_TOKENS.length) unlockAchievement('poem_10');
+  }
+  function renderSideQuests() {
+    if (!elSide) return;
+    const rows = SIDE_QUESTS.map((q) => {
+      const cur = Math.min(q.get(save), q.goal);
+      const done = cur >= q.goal;
+      const pct = Math.round((cur / q.goal) * 100);
+      return `<div class="gp-side-row ${done ? 'done' : ''}"><span>${done ? '✓ ' : ''}${q.name} · ${q.desc}</span><span>${cur}/${q.goal}</span></div>
+        <div class="gp-side-bar"><i style="width:${pct}%"></i></div>`;
+    }).join('');
+    elSide.innerHTML = `<div class="gp-side-title">支线 · 园中雅事</div>${rows}`;
   }
 
   /* ---------------- 对话 ---------------- */
@@ -397,6 +571,8 @@ export function createGameplay(opts = {}) {
   function refreshCounts() {
     elSeal.textContent = `印章 ${save.checkins.length}/77`;
     elTalk.textContent = `交谈 ${save.talks}`;
+    if (elPoem) elPoem.textContent = `诗签 ${(save.poems || []).length}/${POEM_TOKENS.length}`;
+    renderSideQuests();
     const q = MAIN_QUEST[save.questStep];
     if (q) {
       elQuestName.textContent = q.name;
@@ -474,6 +650,17 @@ export function createGameplay(opts = {}) {
         mmCtx.fillStyle = done ? '#c9a35c' : 'rgba(214,205,180,0.55)';
       }
       mmCtx.fill();
+    });
+    // 未收集诗签（金色小菱形，用实际落点）
+    poemMeshes.forEach((pm) => {
+      if (pm.collected) return;
+      const px = mx(pm.x), py = my(pm.z);
+      mmCtx.save();
+      mmCtx.translate(px, py);
+      mmCtx.rotate(Math.PI / 4);
+      mmCtx.fillStyle = 'rgba(243,217,139,0.95)';
+      mmCtx.fillRect(-2.4, -2.4, 4.8, 4.8);
+      mmCtx.restore();
     });
     // NPC（小点，限量绘制）
     mmCtx.fillStyle = 'rgba(120,200,150,0.8)';
@@ -575,6 +762,15 @@ export function createGameplay(opts = {}) {
     const nowMs = performance.now();
     const realDt = Math.min(Math.max((nowMs - lastFrameNow) / 1000, 0), 0.25);
     lastFrameNow = nowMs;
+    // 诗签悬浮旋转 + 光柱呼吸（任何模式都更新）
+    const tNow = performance.now() / 1000;
+    for (const pm of poemMeshes) {
+      if (pm.collected) continue;
+      pm.g.rotation.y += dt * 1.1;
+      pm.g.position.y = pm.g.userData.baseY + Math.sin(tNow * 1.6 + pm.g.userData.phase) * 0.16;
+      if (pm.g.userData.gem) { pm.g.userData.gem.rotation.y += dt * 2.4; pm.g.userData.gem.rotation.x += dt * 1.1; }
+      if (pm.g.userData.beam) pm.g.userData.beam.material.opacity = 0.13 + 0.09 * (0.5 + 0.5 * Math.sin(tNow * 2.2 + pm.g.userData.phase));
+    }
     if (!hudVisible) return;
     questPulse += dt;
 
@@ -630,6 +826,7 @@ export function createGameplay(opts = {}) {
     }
   }
 
+  createPoemTokens();
   refreshCounts();
   elSound.textContent = save.muted ? '音效 关' : '音效 开';
 
@@ -646,5 +843,8 @@ export function createGameplay(opts = {}) {
     get dialogOpen() { return !!dialog; },
     get talkingNpc() { return dialog ? dialog.npc : null; },
     drawMinimap,
+    collectPoem,
+    poemCount: () => (save.poems || []).length,
+    poemSpots: () => poemMeshes.map((pm) => ({ id: pm.tok.sceneId, x: pm.x, z: pm.z, collected: pm.collected })),
   };
 }
