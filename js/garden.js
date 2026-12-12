@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=21';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=7';
+import { createGameplay } from './gameplay.js?v=9';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -40,7 +40,7 @@ camera.position.set(0, 64, 92);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -64,7 +64,7 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
 sun.position.set(70, 95, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -120;
 sun.shadow.camera.right = 120;
 sun.shadow.camera.top = 120;

@@ -135,9 +135,9 @@ const SCENE_LINES = {
   xieqiqu: ['谐奇趣是西洋楼第一座欧式宫殿，楼前有喷水池与喷泉。', '当年郎世宁、蒋友仁几位传教士，就在这一带设计水法。'],
 };
 
-function loadSave() {
+function loadSave(key = SAVE_KEY) {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) return Object.assign({
       checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [],
     }, JSON.parse(raw));
@@ -154,9 +154,13 @@ export function createGameplay(opts = {}) {
     colliders = [], spotPos = {}, npcs = [], waterBodies = [],
     world = { minX: -120, maxX: 120, minZ: -100, maxZ: 100 },
     getYaw = () => 0, onOpenPanel = () => {},
+    saveKey = SAVE_KEY,
+    mainQuest = MAIN_QUEST, poemTokens = POEM_TOKENS, sideQuests = SIDE_QUESTS,
+    totalScenes = 77,
   } = opts;
 
-  const save = loadSave();
+  const save = loadSave(saveKey);
+  function persist(s) { try { localStorage.setItem(saveKey, JSON.stringify(s)); } catch (_) {} }
   const interactables = [];
   const floaters = [];
   let current = null;
@@ -372,21 +376,21 @@ export function createGameplay(opts = {}) {
     refreshCounts(); // 状态与计数优先落 UI，避免后续特效异常阻断反馈
     try { sfx.chime(); } catch (_) {}
     try { floatText({ x, z }, '印章 +1', '#f3d98b'); } catch (_) {}
-    toast(`已打卡 · ${name}（${save.checkins.length}/77）`, 'seal');
+    toast(`已打卡 · ${name}（${save.checkins.length}/${totalScenes}）`, 'seal');
     // 主线推进
-    const q = MAIN_QUEST[save.questStep];
+    const q = mainQuest[save.questStep];
     if (q && q.id === id) {
       save.questStep++;
       persist(save);
       refreshCounts();
       setTimeout(() => {
-        if (save.questStep >= MAIN_QUEST.length) {
+        if (save.questStep >= mainQuest.length) {
           try { sfx.quest(); } catch (_) {}
-          toast('主线寻访完成！可继续集齐 77 景印章', 'quest');
+          toast(`主线寻访完成！可继续集齐 ${totalScenes} 景印章`, 'quest');
           unlockAchievement('main_done');
         } else {
           try { sfx.quest(); } catch (_) {}
-          toast(`主线推进：下一站 · ${MAIN_QUEST[save.questStep].name}`, 'quest');
+          toast(`主线推进：下一站 · ${mainQuest[save.questStep].name}`, 'quest');
         }
       }, 450);
     }
@@ -397,7 +401,7 @@ export function createGameplay(opts = {}) {
   }
   /* ---------------- 成就弹窗 + 诗签收集 + 支线 ---------------- */
   const ACHV_INFO = {
-    main_done: { name: '寻访圆明园', desc: '走完前朝—寝宫—祖庙—西洋楼主线' },
+    main_done: { name: '寻访圆明园', desc: '走完本园寻访主线，集齐景点印章' },
     seal_10: { name: '初入园林', desc: '打卡 10 处景点' },
     seal_30: { name: '游园半百', desc: '打卡 30 处景点' },
     seal_77: { name: '全园尽览', desc: '集齐 77 景印章' },
@@ -450,7 +454,7 @@ export function createGameplay(opts = {}) {
   }
   function createPoemTokens() {
     if (!scene || !spotPos) return;
-    POEM_TOKENS.forEach((tok, i) => {
+    poemTokens.forEach((tok, i) => {
       const p = spotPos[tok.sceneId];
       if (!p) return;
       const spot = findPoemSpot(p);
@@ -489,11 +493,26 @@ export function createGameplay(opts = {}) {
       });
     });
   }
+  // 异步模型（如 tour 的 glb）碰撞体注册后，用最新 collider 重算诗签落点，并同步交互点
+  function refreshPoemSpots() {
+    for (const pm of poemMeshes) {
+      if (pm.collected) continue;
+      const p = spotPos[pm.tok.sceneId];
+      if (!p) continue;
+      const np = findPoemSpot(p);
+      if (Math.abs(np.x - pm.x) < 0.01 && Math.abs(np.z - pm.z) < 0.01) continue;
+      pm.x = np.x; pm.z = np.z;
+      pm.g.position.x = np.x; pm.g.position.z = np.z;
+      for (const it of interactables) {
+        if (it.kind === 'poem' && it.id === pm.tok.sceneId) { it.x = np.x; it.z = np.z; break; }
+      }
+    }
+  }
   function collectPoem(sceneId) {
     ensureAudio();
     save.poems = save.poems || [];
     if (save.poems.includes(sceneId)) { sfx.click(); return; }
-    const tok = POEM_TOKENS.find((t) => t.sceneId === sceneId);
+    const tok = poemTokens.find((t) => t.sceneId === sceneId);
     save.poems.push(sceneId);
     persist(save);
     const pm = poemMeshes.find((m) => m.tok.sceneId === sceneId);
@@ -501,13 +520,13 @@ export function createGameplay(opts = {}) {
     refreshCounts();
     try { sfx.chime(); } catch (_) {}
     try { floatText({ x: pm ? pm.g.position.x : 0, z: pm ? pm.g.position.z : 0 }, '诗签 +1', '#f3d98b'); } catch (_) {}
-    toast(`收录诗签 · ${tok ? tok.title : ''}（${save.poems.length}/${POEM_TOKENS.length}）`, 'poem');
+    toast(`收录诗签 · ${tok ? tok.title : ''}（${save.poems.length}/${poemTokens.length}）`, 'poem');
     if (save.poems.length === 5) unlockAchievement('poem_5');
-    if (save.poems.length === POEM_TOKENS.length) unlockAchievement('poem_10');
+    if (save.poems.length === poemTokens.length) unlockAchievement('poem_10');
   }
   function renderSideQuests() {
     if (!elSide) return;
-    const rows = SIDE_QUESTS.map((q) => {
+    const rows = sideQuests.map((q) => {
       const cur = Math.min(q.get(save), q.goal);
       const done = cur >= q.goal;
       const pct = Math.round((cur / q.goal) * 100);
@@ -569,21 +588,24 @@ export function createGameplay(opts = {}) {
 
   /* ---------------- 任务 / 计数 / 罗盘 ---------------- */
   function refreshCounts() {
-    elSeal.textContent = `印章 ${save.checkins.length}/77`;
+    elSeal.textContent = `印章 ${save.checkins.length}/${totalScenes}`;
     elTalk.textContent = `交谈 ${save.talks}`;
-    if (elPoem) elPoem.textContent = `诗签 ${(save.poems || []).length}/${POEM_TOKENS.length}`;
+    if (elPoem) {
+      elPoem.textContent = `诗签 ${(save.poems || []).length}/${poemTokens.length}`;
+      elPoem.style.display = poemTokens.length ? '' : 'none';
+    }
     renderSideQuests();
-    const q = MAIN_QUEST[save.questStep];
+    const q = mainQuest[save.questStep];
     if (q) {
       elQuestName.textContent = q.name;
       elQuestSub.textContent = q.hint;
     } else {
       elQuestName.textContent = '全园尽览';
-      elQuestSub.textContent = '主线已完成，继续集齐 77 景印章';
+      elQuestSub.textContent = `主线已完成，继续集齐 ${totalScenes} 景印章`;
     }
   }
   function questTarget() {
-    const q = MAIN_QUEST[save.questStep];
+    const q = mainQuest[save.questStep];
     if (!q) return null;
     const p = spotPos[q.id];
     return p ? { id: q.id, name: q.name, x: p.X, z: p.Z } : null;
@@ -695,6 +717,7 @@ export function createGameplay(opts = {}) {
     let best = null, bd = Infinity;
     for (const it of interactables) {
       if (it.kind === 'talk' && it.npc) { it.x = it.npc.g.position.x; it.z = it.npc.g.position.z; }
+      if (it.kind === 'poem' && (save.poems || []).includes(it.id)) continue; // 已收录诗签不再提示/交互
       const d = Math.hypot(playerState.pos.x - it.x, playerState.pos.z - it.z);
       if (d < it.radius && d < bd) { bd = d; best = it; }
     }
@@ -843,7 +866,7 @@ export function createGameplay(opts = {}) {
     get dialogOpen() { return !!dialog; },
     get talkingNpc() { return dialog ? dialog.npc : null; },
     drawMinimap,
-    collectPoem,
+    collectPoem, refreshPoemSpots,
     poemCount: () => (save.poems || []).length,
     poemSpots: () => poemMeshes.map((pm) => ({ id: pm.tok.sceneId, x: pm.x, z: pm.z, collected: pm.collected })),
   };

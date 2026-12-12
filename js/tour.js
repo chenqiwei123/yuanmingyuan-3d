@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { makePerson, animatePerson } from './buildings.js?v=19';
 import { createTouchControls } from './mobile.js?v=1';
+import { createGameplay } from './gameplay.js?v=9';
+let gp = null;
 
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
@@ -93,7 +95,7 @@ camera.position.set(30, 18, 38);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -151,6 +153,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (!walk.active) return;
+  if (gp && gp.inputBlocked()) return; // 对话/引导遮罩期间屏蔽姿态与跳跃
   if (k === 'z') playerState.prone = !playerState.prone;
   if (k === 'x') { playerState.crawl = !playerState.crawl; if (playerState.crawl) playerState.prone = false; }
   if (k === 'f') playerState.attackT = 0.6;
@@ -189,13 +192,16 @@ function applyPose(g, pose) {
 
 function updateWalk(dt) {
   const st = playerState;
+  const blockedInput = gp ? gp.inputBlocked() : false;
   let ix = 0, iz = 0;
-  if (keys['w'] || keys['arrowup']) iz += 1;
-  if (keys['s'] || keys['arrowdown']) iz -= 1;
-  if (keys['a'] || keys['arrowleft']) ix -= 1;
-  if (keys['d'] || keys['arrowright']) ix += 1;
-  const tm = touch.getMove();
-  ix += tm.x; iz += tm.z;
+  if (!blockedInput) {
+    if (keys['w'] || keys['arrowup']) iz += 1;
+    if (keys['s'] || keys['arrowdown']) iz -= 1;
+    if (keys['a'] || keys['arrowleft']) ix -= 1;
+    if (keys['d'] || keys['arrowright']) ix += 1;
+    const tm = touch.getMove();
+    ix += tm.x; iz += tm.z;
+  }
   ix = Math.max(-1, Math.min(1, ix));
   iz = Math.max(-1, Math.min(1, iz));
 
@@ -205,7 +211,7 @@ function updateWalk(dt) {
   const moving = move.lengthSq() > 0;
   if (moving) move.normalize();
 
-  const sprint = keys['shift'] && !st.prone && !st.crawl;
+  const sprint = keys['shift'] && !st.prone && !st.crawl && (!gp || gp.canSprint());
   let speed = walk.speed;
   if (st.prone) speed = 3.5;
   else if (st.crawl) speed = 2.2;
@@ -242,8 +248,23 @@ function updateWalk(dt) {
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
   const camDist = st.pose === 'prone' ? 3.2 : 4.2;
   const camTarget = new THREE.Vector3(st.pos.x, st.pos.y + eyeH * 0.8, st.pos.z);
-  const horiz = camDist * Math.cos(pitch);
-  const camY = camTarget.y + camDist * Math.sin(pitch);
+  // 相机防穿墙：沿玩家身后方向由远及近步进，取第一个不落入建筑碰撞体的距离，避免贴柱/穿模
+  const camBlocked = (cx, cz) => {
+    for (const c of colliders) {
+      if (c.kind === 'circle') { if (Math.hypot(cx - c.x, cz - c.z) < c.r + 0.15) return true; }
+      else if (c.kind === 'box' || !c.kind) { if (cx > c.minX - 0.15 && cx < c.maxX + 0.15 && cz > c.minZ - 0.15 && cz < c.maxZ + 0.15) return true; }
+    }
+    return false;
+  };
+  let useDist = camDist;
+  for (let d = camDist; d >= 0.8; d -= 0.4) {
+    const tx = camTarget.x - forward.x * (d * Math.cos(pitch));
+    const tz = camTarget.z - forward.z * (d * Math.cos(pitch));
+    if (!camBlocked(tx, tz)) { useDist = d; break; }
+    useDist = d;
+  }
+  const horiz = useDist * Math.cos(pitch);
+  const camY = camTarget.y + useDist * Math.sin(pitch);
   camera.position.set(camTarget.x - forward.x * horiz, camY, camTarget.z - forward.z * horiz);
   controls.target.copy(camTarget);
   camera.lookAt(camTarget);
@@ -256,6 +277,7 @@ function setWalkMode(on) {
   controls.enabled = !on;
   btnMode.textContent = on ? '● 行走漫游' : '○ 环绕观察';
   btnMode.classList.toggle('primary', on);
+  document.body.classList.toggle('walking', on); // 行走模式隐藏机位条/图例/环绕提示，避免与游戏 HUD 重叠
   walkHint.style.display = on ? 'block' : 'none';
   player.visible = on;
   touch.setVisible(on);
@@ -270,6 +292,7 @@ function setWalkMode(on) {
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     yaw = Math.atan2(d.x, d.z); pitch = 0.35;
   }
+  if (gp) gp.setWalkMode(on);
 }
 btnMode.addEventListener('click', () => setWalkMode(!walk.active));
 
@@ -280,7 +303,7 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
 sun.position.set(45, 70, 25);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -90;
 sun.shadow.camera.right = 90;
 sun.shadow.camera.top = 90;
@@ -366,6 +389,7 @@ function loadModel(url, x, z, targetHeight) {
     });
     scene.add(obj);
     addModelCollider(obj);
+    if (gp) gp.refreshPoemSpots(); // glb 碰撞体就绪后重算诗签落点，避开异步模型
     if (gltf.animations && gltf.animations.length) {
       const mixer = new THREE.AnimationMixer(obj);
       gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
@@ -422,10 +446,10 @@ placeholders.forEach(([id, x, z, color]) => {
 /* ---------- 西洋楼侍从 NPC（伙计 / 丫鬟，建筑外围往返走动） ---------- */
 const npcs = [];
 const npcSpots = [
-  { x: 0, z: 0, roles: ['attendant', 'lady'] },
-  { x: -58, z: 12, roles: ['attendant'] },
-  { x: 36, z: 12, roles: ['lady'] },
-  { x: 66, z: 4, roles: ['attendant'] },
+  { id: 'haiyantang', x: 0, z: 0, roles: ['attendant', 'lady'] },
+  { id: 'xieqiqu', x: -58, z: 12, roles: ['attendant'] },
+  { id: 'fangwaiguan', x: 36, z: 12, roles: ['lady'] },
+  { id: 'dashuifa', x: 66, z: 4, roles: ['attendant'] },
 ];
 function pickTourNpc(home) {
   for (let t = 0; t < 6; t++) {
@@ -447,7 +471,7 @@ npcSpots.forEach((sp) => {
     person.rotation.y = Math.random() * Math.PI * 2;
     scene.add(person);
     npcs.push({
-      g: person, home, target: pickTourNpc(home),
+      g: person, role, sceneId: sp.id, home, target: pickTourNpc(home),
       state: 'idle', wait: 1 + Math.random() * 3,
       speed: 1.1 + Math.random() * 0.6, t: Math.random() * 10, pose: 'stand'
     });
@@ -531,6 +555,42 @@ addHotspot('haiyantang', 0, 0, 6);
 addHotspot('xieqiqu', -58, 12, 5);
 /* 占位景热点 */
 placeholders.forEach(([id, x, z]) => addHotspot(id, x, z));
+
+/* ---------- 游戏化体验层（与全园漫游共用 gameplay，独立存档） ---------- */
+const tourSpotPos = {
+  haiyantang: { X: 0, Z: 0 }, xieqiqu: { X: -58, Z: 12 },
+  yangquelong: { X: -30, Z: -16 }, wanhuazhen: { X: -15, Z: 20 },
+  wuzhuting: { X: 22, Z: -18 }, fangwaiguan: { X: 36, Z: 12 },
+  yuanyingguan: { X: 50, Z: -10 }, dashuifa: { X: 66, Z: 4 },
+  guanshuifa: { X: 66, Z: 24 }, haiyuekaijin: { X: -22, Z: 46 },
+};
+const TOUR_MAIN_QUEST = [
+  { id: 'xieqiqu', name: '谐奇趣', hint: '西洋楼第一座欧式宫殿，水法初现' },
+  { id: 'haiyantang', name: '海晏堂', hint: '水力钟十二兽首，按时辰喷水' },
+  { id: 'dashuifa', name: '大水法', hint: '西洋楼喷泉奇观，大水法' },
+  { id: 'haiyuekaijin', name: '海岳开襟', hint: '湖畔仙岛，海岳开襟' },
+];
+const TOUR_POEM_TOKENS = [
+  { sceneId: 'xieqiqu', title: '谐奇趣', poem: '谐奇开异趣，水法喷珠玑。' },
+  { sceneId: 'haiyantang', title: '海晏堂', poem: '海晏河清日，兽首报时辰。' },
+  { sceneId: 'dashuifa', title: '大水法', poem: '水法喷珠玉，声喧大水法。' },
+  { sceneId: 'yuanyingguan', title: '远瀛观', poem: '远瀛观高处，西洋楼外天。' },
+  { sceneId: 'haiyuekaijin', title: '海岳开襟', poem: '海岳开襟处，湖光接远天。' },
+];
+gp = createGameplay({
+  scene, camera, player, playerState, walk, keys, touch,
+  colliders, spotPos: tourSpotPos, npcs,
+  waterBodies: [{ x: -22, z: 48, r: 34, sx: 1, sz: 1 }],
+  world: { minX: -130, maxX: 130, minZ: -130, maxZ: 130 },
+  getYaw: () => yaw,
+  onOpenPanel: (id) => window.YMY.openPanel(window.YMY.byId(id)),
+  saveKey: 'ymy_game_save_tour_v1',
+  mainQuest: TOUR_MAIN_QUEST,
+  poemTokens: TOUR_POEM_TOKENS,
+  totalScenes: 10,
+});
+Object.entries(tourSpotPos).forEach(([id, p]) => gp.addCheckin(id, window.YMY.byId(id).name, p.X, p.Z));
+npcs.forEach((n) => gp.addNpc(n, n.role || 'guest', n.sceneId));
 
 /* ---------- 点击 / 悬停 ---------- */
 const ray = new THREE.Raycaster();
@@ -634,7 +694,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, colliders, getYaw: () => yaw, getDragging: () => dragging };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, colliders, getYaw: () => yaw, getDragging: () => dragging, gp };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -642,6 +702,7 @@ function animate() {
   mixers.forEach((m) => m.update(dt));
   updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
+  if (gp) gp.update(dt);
   renderer.render(scene, camera);
 }
 animate();
