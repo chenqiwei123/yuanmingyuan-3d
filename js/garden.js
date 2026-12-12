@@ -15,6 +15,26 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfc9c4);
 scene.fog = new THREE.Fog(0xbfc9c4, 150, 360);
 
+// 渐变天空穹顶：天顶青蓝 → 中天浅青 → 地平线暖灰米（与雾色衔接）；BackSide 且不受雾影响
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(620, 32, 18),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    uniforms: {
+      uTop: { value: new THREE.Vector3(0x7e / 255, 0xaf / 255, 0xc9 / 255) },
+      uMid: { value: new THREE.Vector3(0xbc / 255, 0xd6 / 255, 0xe0 / 255) },
+      uLow: { value: new THREE.Vector3(0xcd / 255, 0xd6 / 255, 0xcf / 255) }
+    },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vDir; uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uLow; void main(){ float h = vDir.y; vec3 c = h >= 0.0 ? mix(uMid, uTop, pow(clamp(h, 0.0, 1.0), 0.62)) : mix(uMid, uLow, clamp(-h * 3.2, 0.0, 1.0)); gl_FragColor = vec4(c, 1.0); }'
+  })
+);
+skyDome.frustumCulled = false;
+scene.add(skyDome);
+
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.05, 1200);
 camera.position.set(0, 64, 92);
 
@@ -231,7 +251,7 @@ function dampAngle(cur, tgt, lambda, dt) {
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
-    new THREE.MeshStandardMaterial({ color: 0x3a666e, roughness: 0.15, metalness: 0.12, transparent: true, opacity: 0.88 })
+    new THREE.MeshStandardMaterial({ color: 0x3a666e, roughness: 0.34, metalness: 0.04, transparent: true, opacity: 0.9 })
   );
   w.rotation.x = -Math.PI / 2;
   w.position.set(x, 0.04, z);
@@ -1229,6 +1249,238 @@ window.__DEBUG = {
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
   setPitch: (v) => { pitch = v; },
 };
+/* ================= 氛围层（#65）：涟漪 / 游鱼 / 落英 / 飞鸟 / 炊烟 ================= */
+let atmT = 0;
+
+// 通用软圆点粒子材质：逐粒子大小 + 透明度；uniform 直接给 sRGB 数值，避免自定义 shader 色彩空间偏差
+function makeDotMaterial(color, scale) {
+  const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: { uColor: { value: new THREE.Vector3(r, g, b) }, uScale: { value: scale } },
+    vertexShader: [
+      'attribute float aSize;',
+      'attribute float aAlpha;',
+      'varying float vAlpha;',
+      'uniform float uScale;',
+      'void main(){',
+      '  vAlpha = aAlpha;',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 80.0);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'varying float vAlpha;',
+      'uniform vec3 uColor;',
+      'void main(){',
+      '  float d = length(gl_PointCoord - 0.5);',
+      '  float a = smoothstep(0.5, 0.12, d) * vAlpha;',
+      '  if (a < 0.01) discard;',
+      '  gl_FragColor = vec4(uColor, a);',
+      '}'
+    ].join('\n')
+  });
+}
+
+/* ---- 水面涟漪：每湖若干扩散环 ---- */
+const ripples = [];
+const rippleGeo = new THREE.RingGeometry(0.93, 1.0, 40);
+function resetRipple(rp) {
+  const a = Math.random() * Math.PI * 2;
+  const rr = Math.sqrt(Math.random()) * 0.72;
+  rp.cx = rp.wb.x + Math.cos(a) * rp.wb.r * rp.wb.sx * rr;
+  rp.cz = rp.wb.z + Math.sin(a) * rp.wb.r * rp.wb.sz * rr;
+  rp.mesh.position.x = rp.cx;
+  rp.mesh.position.z = rp.cz;
+}
+waterBodies.forEach((wb) => {
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xeaf6f7, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(rippleGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.075;
+    scene.add(mesh);
+    const rp = { mesh, wb, phase: Math.random(), speed: 0.16 + Math.random() * 0.12, maxR: 1.5 + Math.random() * 1.7, cx: 0, cz: 0 };
+    resetRipple(rp);
+    ripples.push(rp);
+  }
+});
+
+/* ---- 游鱼：锦鲤沿椭圆水面巡游并摆尾 ---- */
+const fishes = [];
+const fishBodyGeo = new THREE.SphereGeometry(0.18, 10, 8);
+const fishTailGeo = new THREE.ConeGeometry(0.15, 0.3, 4);
+const fishMats = [0xe8743c, 0xf3ead9, 0xd94f3a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+waterBodies.forEach((wb) => {
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.Group();
+    const mat = fishMats[(Math.random() * fishMats.length) | 0];
+    const body = new THREE.Mesh(fishBodyGeo, mat);
+    body.scale.set(0.72, 0.5, 1.7);
+    g.add(body);
+    const tailPivot = new THREE.Group();
+    tailPivot.position.z = -0.34;
+    const tail = new THREE.Mesh(fishTailGeo, mat);
+    tail.rotation.x = -Math.PI / 2;
+    tail.position.z = -0.12;
+    tailPivot.add(tail);
+    g.add(tailPivot);
+    scene.add(g);
+    fishes.push({
+      g, tailPivot, wb,
+      cx: wb.x, cz: wb.z,
+      rx: wb.r * wb.sx * (0.25 + Math.random() * 0.45),
+      rz: wb.r * wb.sz * (0.25 + Math.random() * 0.45),
+      a: Math.random() * Math.PI * 2,
+      sp: (0.12 + Math.random() * 0.12) * (Math.random() < 0.5 ? 1 : -1),
+      ph: Math.random() * 6.28
+    });
+  }
+});
+
+/* ---- 落英：粉白花瓣随风飘落 ---- */
+const PETAL_N = 230;
+const petalGeo = new THREE.BufferGeometry();
+const petalPos = new Float32Array(PETAL_N * 3);
+const petalSize = new Float32Array(PETAL_N);
+const petalAlpha = new Float32Array(PETAL_N);
+const petalData = [];
+for (let i = 0; i < PETAL_N; i++) {
+  const d = { x: (Math.random() - 0.5) * 190, z: (Math.random() - 0.5) * 150, y: 1 + Math.random() * 13, ph: Math.random() * 6.28, sp: 0.25 + Math.random() * 0.35, sw: 0.3 + Math.random() * 0.5 };
+  petalData.push(d);
+  petalPos[i * 3] = d.x; petalPos[i * 3 + 1] = d.y; petalPos[i * 3 + 2] = d.z;
+  petalSize[i] = 0.6 + Math.random() * 0.5;
+  petalAlpha[i] = 0.55 + Math.random() * 0.35;
+}
+petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3));
+petalGeo.setAttribute('aSize', new THREE.BufferAttribute(petalSize, 1));
+petalGeo.setAttribute('aAlpha', new THREE.BufferAttribute(petalAlpha, 1));
+const petals = new THREE.Points(petalGeo, makeDotMaterial(0xf2b3c4, 260));
+petals.frustumCulled = false;
+scene.add(petals);
+
+/* ---- 飞鸟：高空盘旋剪影，振翅 ---- */
+const birds = [];
+const birdMat = new THREE.MeshBasicMaterial({ color: 0x33383c, side: THREE.DoubleSide });
+const wingGeo = new THREE.PlaneGeometry(0.85, 0.24);
+for (let i = 0; i < 11; i++) {
+  const g = new THREE.Group();
+  const wl = new THREE.Group();
+  wl.add(new THREE.Mesh(wingGeo.clone().translate(0.42, 0, 0), birdMat));
+  const wr = new THREE.Group();
+  wr.add(new THREE.Mesh(wingGeo.clone().translate(-0.42, 0, 0), birdMat));
+  g.add(wl, wr);
+  scene.add(g);
+  birds.push({
+    g, wl, wr,
+    cx: (Math.random() - 0.5) * 30, cz: -10 + (Math.random() - 0.5) * 30,
+    rx: 55 + Math.random() * 35, rz: 40 + Math.random() * 25,
+    y: 38 + Math.random() * 16,
+    a: Math.random() * Math.PI * 2,
+    sp: (0.05 + Math.random() * 0.05) * (Math.random() < 0.5 ? 1 : -1),
+    ph: Math.random() * 6.28, flap: 7 + Math.random() * 4
+  });
+}
+
+/* ---- 炊烟：村落与核心院落屋顶升起的灶烟（多源粒子） ---- */
+const smokeIds = ['xinghuachunguan', 'duojiaruyun', 'beiyuanshancun', 'jiuzhou', 'shangxiatiantian'];
+const smokeSources = smokeIds.filter((id) => spotPos[id]).map((id, i) => ({
+  x: spotPos[id].X + (Math.random() - 0.5) * 2.5,
+  z: spotPos[id].Z + (Math.random() - 0.5) * 2.5,
+  y: 4.0 + (i % 3) * 0.9,
+  wind: 0.5 + Math.random() * 0.4
+}));
+const SMOKE_PER = 40;
+const SMOKE_N = smokeSources.length * SMOKE_PER;
+const smokeGeo = new THREE.BufferGeometry();
+const smokePos = new Float32Array(SMOKE_N * 3);
+const smokeSize = new Float32Array(SMOKE_N);
+const smokeAlpha = new Float32Array(SMOKE_N);
+const smokeData = [];
+for (let i = 0; i < SMOKE_N; i++) {
+  const si = i % smokeSources.length;
+  const d = { si, age: Math.random() * 3, life: 3.4 + Math.random() * 2.2, seed: Math.random() * 6.28 };
+  smokeData.push(d);
+  smokePos[i * 3] = smokeSources[si].x; smokePos[i * 3 + 1] = smokeSources[si].y; smokePos[i * 3 + 2] = smokeSources[si].z;
+  smokeSize[i] = 0.8; smokeAlpha[i] = 0;
+}
+smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(smokeSize, 1));
+smokeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(smokeAlpha, 1));
+const smoke = new THREE.Points(smokeGeo, makeDotMaterial(0xc9c6bb, 340));
+smoke.frustumCulled = false;
+scene.add(smoke);
+
+function updateAtmosphere(dt) {
+  atmT += dt;
+  // 涟漪扩散
+  for (const rp of ripples) {
+    rp.phase += dt * rp.speed;
+    if (rp.phase >= 1) { rp.phase = 0; resetRipple(rp); }
+    const p = rp.phase;
+    const s = 0.4 + p * rp.maxR;
+    rp.mesh.scale.set(s, s, 1);
+    rp.mesh.material.opacity = (1 - p) * 0.2;
+  }
+  // 游鱼巡游 + 摆尾
+  for (const f of fishes) {
+    f.a += f.sp * dt;
+    const x = f.cx + Math.cos(f.a) * f.rx;
+    const z = f.cz + Math.sin(f.a) * f.rz;
+    const dx = -Math.sin(f.a) * f.rx * f.sp;
+    const dz = Math.cos(f.a) * f.rz * f.sp;
+    f.g.position.set(x, 0.07 + Math.sin(atmT * 2 + f.ph) * 0.02, z);
+    f.g.rotation.y = Math.atan2(dx, dz);
+    f.tailPivot.rotation.y = Math.sin(atmT * 8 + f.ph) * 0.5;
+  }
+  // 落英飘落
+  const pa = petalGeo.attributes.position.array;
+  for (let i = 0; i < PETAL_N; i++) {
+    const d = petalData[i];
+    d.y -= d.sp * dt;
+    d.x += (Math.sin(atmT * 1.3 + d.ph) * d.sw + 0.12) * dt;
+    d.z += Math.cos(atmT * 1.1 + d.ph) * d.sw * 0.7 * dt;
+    if (d.y < 0.15) { d.y = 11 + Math.random() * 4; d.x = (Math.random() - 0.5) * 190; d.z = (Math.random() - 0.5) * 150; }
+    pa[i * 3] = d.x; pa[i * 3 + 1] = d.y; pa[i * 3 + 2] = d.z;
+  }
+  petalGeo.attributes.position.needsUpdate = true;
+  // 飞鸟盘旋振翅
+  for (const b of birds) {
+    b.a += b.sp * dt;
+    const x = b.cx + Math.cos(b.a) * b.rx;
+    const z = b.cz + Math.sin(b.a) * b.rz;
+    const dx = -Math.sin(b.a) * b.rx * b.sp;
+    const dz = Math.cos(b.a) * b.rz * b.sp;
+    b.g.position.set(x, b.y + Math.sin(atmT * 0.8 + b.ph) * 1.2, z);
+    b.g.rotation.y = Math.atan2(dx, dz);
+    const flap = Math.sin(atmT * b.flap + b.ph) * 0.6;
+    b.wl.rotation.z = flap;
+    b.wr.rotation.z = -flap;
+  }
+  // 炊烟上升扩散
+  const sa = smokeGeo.attributes.position.array;
+  const ss = smokeGeo.attributes.aSize.array;
+  const sal = smokeGeo.attributes.aAlpha.array;
+  for (let i = 0; i < SMOKE_N; i++) {
+    const d = smokeData[i];
+    const src = smokeSources[d.si];
+    d.age += dt;
+    if (d.age > d.life) { d.age = 0; d.life = 3.4 + Math.random() * 2.2; d.seed = Math.random() * 6.28; }
+    const p = d.age / d.life;
+    sa[i * 3] = src.x + Math.sin(d.age * 1.1 + d.seed) * 0.5 * p + src.wind * p * 2.4;
+    sa[i * 3 + 1] = src.y + p * (3.4 + d.life * 0.9);
+    sa[i * 3 + 2] = src.z + Math.cos(d.age * 0.9 + d.seed) * 0.4 * p;
+    sal[i] = Math.sin(Math.min(p, 1) * Math.PI) * 0.22;
+    ss[i] = 1.0 + p * 3.4;
+  }
+  smokeGeo.attributes.position.needsUpdate = true;
+  smokeGeo.attributes.aSize.needsUpdate = true;
+  smokeGeo.attributes.aAlpha.needsUpdate = true;
+}
+
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -1237,6 +1489,7 @@ function animate() {
   updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
   gp.update(dt);
+  updateAtmosphere(dt);
   // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
   if (!walk.active) {
     labelMeta.forEach(({ sprite, X, Z }) => {
