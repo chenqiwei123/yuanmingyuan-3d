@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './buildings.js?v=19';
+import { makePerson, animatePerson } from './npc.js?v=2';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=2';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
+import { natureTextures } from './buildings.js?v=23';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -87,8 +89,9 @@ function blocked(x, z) {
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1b2420);
-scene.fog = new THREE.Fog(0x1b2420, 130, 340);
+scene.background = new THREE.Color(0xb6c4c6);
+scene.fog = new THREE.Fog(0xb6c4c6, 150, 360);
+scene.add(makeSkyDome(0x93b8d6, 0xd4ddda));
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(30, 18, 38);
@@ -297,7 +300,7 @@ function setWalkMode(on) {
 btnMode.addEventListener('click', () => setWalkMode(!walk.active));
 
 /* ---------- 光照 ---------- */
-const hemi = new THREE.HemisphereLight(0xcfd8e6, 0x51483a, 0.75);
+const hemi = new THREE.HemisphereLight(0xd8e2ea, 0x5a5140, 1.05);
 scene.add(hemi);
 
 const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
@@ -311,17 +314,21 @@ sun.shadow.camera.bottom = -90;
 scene.add(sun);
 
 /* ---------- 地面与水面 ---------- */
+const grassTexTour = makeGrassTexture();
+grassTexTour.repeat.set(52, 52); // 420×420 地面，每 tile 约 8m；color 压暗以协调西洋楼偏暗氛围
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(420, 420),
-  new THREE.MeshStandardMaterial({ color: 0x6d7a5a, roughness: 1 })
+  new THREE.MeshStandardMaterial({ map: grassTexTour, color: 0xd6dec6, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
+const waterTexTour = makeWaterTexture();
+waterTexTour.repeat.set(6, 6);
 const lake = new THREE.Mesh(
   new THREE.CircleGeometry(34, 48),
-  new THREE.MeshStandardMaterial({ color: 0x3d6b74, roughness: 0.15, metalness: 0.1 })
+  new THREE.MeshStandardMaterial({ color: 0x3d6b74, roughness: 0.15, metalness: 0.1, map: waterTexTour })
 );
 lake.rotation.x = -Math.PI / 2;
 lake.position.set(-22, 0.03, 48);
@@ -350,9 +357,9 @@ function inLake(x, z) {
 }
 
 /* 线法松：退离建筑立面与湖面，散布到外围空白带；树冠在上方，地面可穿行，不作行走阻挡 */
-const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f5138, roughness: 0.9 });
-const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x3a6345, roughness: 0.9 });
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 });
+const pineMat = new THREE.MeshStandardMaterial({ color: 0x355c3f, roughness: 0.9, map: natureTextures.leaf });
+const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x41704c, roughness: 0.9, map: natureTextures.leaf });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1, map: natureTextures.bark, bumpMap: natureTextures.bark, bumpScale: 0.04 });
 function makePine(s, alt = false) {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.2, 6), trunkMat);
@@ -442,6 +449,22 @@ placeholders.forEach(([id, x, z, color]) => {
   scene.add(p);
   addBox(p);
 });
+
+/* ---------- #66 草坪草簇（实例化，避让建筑/湖面） ---------- */
+const grassFieldTour = createGrassField({
+  count: 2600, halfW: 205, halfD: 205,
+  canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z) && !inLake(x, z)
+});
+scene.add(grassFieldTour);
+
+/* ---------- #67 荷塘水生植物（西洋楼湖，规模较小） ---------- */
+const tourWaterBodies = [{ x: -22, z: 48, r: 34, sx: 1, sz: 1 }];
+const aquaticPlantsTour = createAquaticPlants(tourWaterBodies, {
+  inHole: null,
+  nearBuilding: (x, z) => nearBuilding(x, z),
+  lotus: 10, leaf: 36, reed: 24, duck: 180, root: 3
+});
+scene.add(aquaticPlantsTour);
 
 /* ---------- 西洋楼侍从 NPC（伙计 / 丫鬟，建筑外围往返走动） ---------- */
 const npcs = [];
@@ -703,6 +726,8 @@ function animate() {
   updateNpcs(dt);
   if (walk.active) updateWalk(dt); else controls.update();
   if (gp) gp.update(dt);
+  waterTexTour.offset.x += dt * 0.012;
+  waterTexTour.offset.y += dt * 0.004;
   renderer.render(scene, camera);
 }
 animate();

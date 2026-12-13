@@ -191,6 +191,76 @@ const stoneTex = canvasTex(256, 256, (ctx, w, h) => {
 M.caihua = new THREE.MeshStandardMaterial({ map: caihuaTex, roughness: 0.72 });
 M.dougong = new THREE.MeshStandardMaterial({ map: dougongTex, roughness: 0.82 });
 
+/* ---- 自然物肌理（近白中性底 × 材质基色，一套纹理通用；零外部资源） ---- */
+// 树皮：纵向裂纹 + 细噪点
+const barkTex = canvasTex(128, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#f4f0e6'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 48; i++) {
+    const x = Math.random() * w;
+    ctx.strokeStyle = `rgba(74,54,34,${0.12 + Math.random() * 0.22})`;
+    ctx.lineWidth = 1 + Math.random() * 2.4;
+    ctx.beginPath(); ctx.moveTo(x, 0);
+    for (let y = 0; y <= h; y += 16) ctx.lineTo(x + Math.sin(y / 22 + i) * 4 + (Math.random() - 0.5) * 3, y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 1100; i++) {
+    const g = 150 + (Math.random() * 70 | 0);
+    ctx.fillStyle = `rgba(${g},${g - 12},${g - 26},0.10)`;
+    ctx.fillRect(Math.random() * w, Math.random() * h, 1.4, 2.4);
+  }
+});
+barkTex.repeat.set(1, 2);
+
+// 树叶：斑驳叶簇（中性灰绿，与松/柳/桐/花树基色相乘）
+const leafTex = canvasTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#f4f6ee'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const g = 150 + (Math.random() * 80 | 0);
+    ctx.fillStyle = `rgba(${g - 10},${g + 6},${g - 20},${0.10 + Math.random() * 0.16})`;
+    ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.6, 0, 6.283); ctx.fill();
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * w, y = Math.random() * h, r = 10 + Math.random() * 22;
+    const grd = ctx.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, 'rgba(90,110,70,0.16)');
+    grd.addColorStop(1, 'rgba(90,110,70,0)');
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+  }
+});
+leafTex.repeat.set(2, 2);
+
+// 岩石：灰褐斑驳 + 裂纹 + 少量苔藓
+const rockTex = canvasTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#f1ede3'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 3200; i++) {
+    const g = 140 + (Math.random() * 80 | 0);
+    ctx.fillStyle = `rgba(${g},${g - 6},${g - 16},${0.08 + Math.random() * 0.16})`;
+    ctx.fillRect(Math.random() * w, Math.random() * h, 1.6, 1.6);
+  }
+  ctx.strokeStyle = 'rgba(80,72,60,0.28)'; ctx.lineWidth = 1.6;
+  for (let k = 0; k < 9; k++) {
+    let x = Math.random() * w, y = Math.random() * h;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let s = 0; s < 5; s++) { x += (Math.random() - 0.5) * 46; y += (Math.random() - 0.5) * 46; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = Math.random() * w, y = Math.random() * h, r = 8 + Math.random() * 20;
+    const grd = ctx.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, 'rgba(96,120,64,0.20)');
+    grd.addColorStop(1, 'rgba(96,120,64,0)');
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+  }
+});
+rockTex.repeat.set(1, 1);
+
+[M.trunk].forEach((m) => { m.map = barkTex; m.bumpMap = barkTex; m.bumpScale = 0.04; m.needsUpdate = true; });
+[M.pine, M.willow, M.plane, M.blossom].forEach((m) => { m.map = leafTex; m.needsUpdate = true; });
+[M.rock, M.rockBank].forEach((m) => { m.map = rockTex; m.bumpMap = rockTex; m.bumpScale = 0.03; m.needsUpdate = true; });
+
+// 供 tour 等页面复用的自然物纹理（同一 CanvasTexture 单例，避免重复生成）
+export const natureTextures = { bark: barkTex, leaf: leafTex, rock: rockTex };
+
 /* 匾额：黑底金边金字，按字数自适应字号；画布 640×200（3.2:1），mesh 同比例，文字不变形 */
 function makePlaque(text, width = 2.0) {
   const g = new THREE.Group();
@@ -2008,3 +2078,6 @@ export const createTemple = createTempleComplex;
 export const createWaterside = createWatersideComplex;
 export const createGarden = createVillage;
 export const createWestern = createWesternComplex;
+
+/* 供 npc.js 等独立人物/植被模块复用的基础工具 */
+export { box, cyl, shadowify, buildNezha };

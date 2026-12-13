@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, makePerson, classifyScene, animatePerson } from './buildings.js?v=21';
+import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=23';
+import { makePerson, animatePerson } from './npc.js?v=2';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=2';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
 
@@ -14,6 +16,7 @@ const byId = window.YMY.byId;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfc9c4);
 scene.fog = new THREE.Fog(0xbfc9c4, 150, 360);
+scene.add(makeSkyDome(0x8fb6d9, 0xd6ded4));
 
 // 渐变天空穹顶：天顶青蓝 → 中天浅青 → 地平线暖灰米（与雾色衔接）；BackSide 且不受雾影响
 const skyDome = new THREE.Mesh(
@@ -94,15 +97,17 @@ const LAYOUT_FIX = {
 };
 
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
+const grassTex = makeGrassTexture();
+grassTex.repeat.set(35, 30); // 280×240 地面，每 tile 约 8m
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(280, 240),
-  new THREE.MeshStandardMaterial({ color: 0x71805f, roughness: 1 })
+  new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-function patch(cx, cz, w, d, color, op = 0.5) {
+function patch(cx, cz, w, d, color, op = 0.38) {
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(w, d),
     new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: true, opacity: op })
@@ -248,10 +253,12 @@ function dampAngle(cur, tgt, lambda, dt) {
   return cur + d * (1 - Math.exp(-lambda * dt));
 }
 
+const waterTex = makeWaterTexture();
+waterTex.repeat.set(5, 5);
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
-    new THREE.MeshStandardMaterial({ color: 0x3a666e, roughness: 0.34, metalness: 0.04, transparent: true, opacity: 0.9 })
+    new THREE.MeshStandardMaterial({ color: 0x3a666e, roughness: 0.34, metalness: 0.04, transparent: true, opacity: 0.9, map: waterTex })
   );
   w.rotation.x = -Math.PI / 2;
   w.position.set(x, 0.04, z);
@@ -448,6 +455,21 @@ for (let i = 0; i < 26; i++) {
   scene.add(r);
   addCircle(r.position.x, r.position.z, 0.7 * r.scale.x);
 }
+
+/* ---------- #66 草坪草簇（实例化，避让建筑/水面/台基/路径） ---------- */
+const grassField = createGrassField({
+  count: 4600, halfW: 138, halfD: 118,
+  canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z, 0.8) && groundHeightAt(x, z) < 0.1
+});
+scene.add(grassField);
+
+/* ---------- #67 荷塘水生植物（荷叶/荷花/芦苇/浮萍/莲藕，沿四湖岸线与浅水区） ---------- */
+const aquaticPlants = createAquaticPlants(waterBodies, {
+  inHole: inWaterHole,
+  nearBuilding,
+  lotus: 16, leaf: 50, reed: 36, duck: 280, root: 4
+});
+scene.add(aquaticPlants);
 
 /* ---------- 清代人物 NPC（管家 / 丫鬟 / 伙计 / 游人，沿街往返走动干活） ---------- */
 function inWater(x, z) {
@@ -1416,6 +1438,9 @@ scene.add(smoke);
 
 function updateAtmosphere(dt) {
   atmT += dt;
+  // 水面波纹缓慢流动
+  waterTex.offset.x += dt * 0.012;
+  waterTex.offset.y += dt * 0.004;
   // 涟漪扩散
   for (const rp of ripples) {
     rp.phase += dt * rp.speed;
