@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=24';
-import { makePerson, animatePerson } from './npc.js?v=3';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=3';
+import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=26';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=5';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
 
@@ -16,7 +16,8 @@ const byId = window.YMY.byId;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfc9c4);
 scene.fog = new THREE.Fog(0xbfc9c4, 150, 360);
-scene.add(makeSkyDome(0x8fb6d9, 0xd6ded4));
+const skyDomeA = makeSkyDome(0x8fb6d9, 0xd6ded4);
+scene.add(skyDomeA);
 
 // 渐变天空穹顶：天顶青蓝 → 中天浅青 → 地平线暖灰米（与雾色衔接）；BackSide 且不受雾影响
 const skyDome = new THREE.Mesh(
@@ -74,6 +75,12 @@ sun.shadow.camera.top = 120;
 sun.shadow.camera.bottom = -120;
 sun.shadow.camera.far = 300;
 scene.add(sun);
+
+/* #81 昼夜系统：晨/午/昏/夜关键帧 + 太阳/月亮运动 + 自动循环（120s 一昼夜），兼容两个天空穹顶 */
+const dayNight = createDayNight({
+  scene, hemi, sun, fog: scene.fog, background: scene.background,
+  skyMeshes: [skyDome, skyDomeA], dayLength: 120, start: 9.5
+});
 
 /* ---------- 坐标映射（与沙盘一致） ---------- */
 function toWorld(x, y) {
@@ -265,6 +272,7 @@ function water(x, z, r, sx = 1, sz = 1) {
   w.scale.set(sx, sz, 1);
   scene.add(w);
   addEllipse(x, z, r * sx * 0.92, r * sz * 0.92);
+  scene.add(createShoreline(x, z, r, sx, sz)); // #80 石砌水线+岸坡滩地+石块，清晰水陆分界
 }
 water(-60, 0, 13, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
 water(-4, -30, 20, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
@@ -277,10 +285,15 @@ draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/li
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
 const mixers = [];
+let glbPending = 2; // #78 两个精模异步加载计数，全部就绪后开放验收/校正
+function markGlbDone() { glbPending -= 1; if (glbPending <= 0) window.__glbReady = true; }
 
 function loadModel(id, url, targetHeight) {
   const s = byId(id);
   const { X, Z } = toWorld(s.x, s.y);
+  // #78 精模异步加载期间先注册保守占位碰撞圆（addModelCollider 对超大盒截断到半宽 6.5，r=10 可全覆盖），
+  // 让 NPC 初始化选点/路线从一开始就避开未来 glb footprint，避免盒加入后 NPC 被困盒内
+  colliders.push({ kind: 'circle', x: X, z: Z, r: 10, _glbPlaceholder: id });
   gltfLoader.load(url, (gltf) => {
     const obj = gltf.scene;
     const groundY = targetHeight ? normalizeToHeight(obj, targetHeight) : 0;
@@ -288,6 +301,10 @@ function loadModel(id, url, targetHeight) {
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
     addModelCollider(obj);
+    // 精确盒已加入（半宽≤6.5 < 占位 r=10），移除该 glb 的占位圆，避免长期挡住院落
+    for (let k = colliders.length - 1; k >= 0; k--) {
+      if (colliders[k]._glbPlaceholder === id) colliders.splice(k, 1);
+    }
     addCameraBlocker(obj);
     collectGroundZones(obj);
     if (gltf.animations && gltf.animations.length) {
@@ -295,6 +312,11 @@ function loadModel(id, url, targetHeight) {
       gltf.animations.forEach((c) => mixer.clipAction(c).play());
       mixers.push(mixer);
     }
+    reconcileGardenNpcs(); // #78 精模碰撞盒异步加入后，渐进救出盒内 NPC 并重建穿盒路线
+    markGlbDone();
+  }, undefined, (err) => {
+    console.warn('glb 加载失败，按已就绪处理：', url, err);
+    markGlbDone(); // 失败也计数，避免验收永久等待
   });
 }
 loadModel('haiyantang', 'assets/models/haiyantang.glb', 12);
@@ -399,6 +421,14 @@ const avoidZones = SCENES.map((s) => {
 function nearBuilding(x, z, extra = 0) {
   return avoidZones.some((a) => Math.hypot(a.X - x, a.Z - z) < a.r + extra);
 }
+/* #79 院落石板铺装 + 景点间石板甬道：形成“石板院/路 vs 草地”的清晰分界（纯视觉，不进碰撞）。
+   院落半径取植被退距的 0.62 并收敛到 4.2~8.5m，聚焦建筑台基外的院落/月台，避免铺满整个园林。 */
+const pavingPoints = avoidZones.map((a) => ({ x: a.X, z: a.Z, r: Math.max(4.2, Math.min(8.5, a.r * 0.62)) }));
+const pavingNetwork = createPavingNetwork(pavingPoints, {
+  isBlocked: (x, z) => blocked(x, z),
+  connectK: 2, pathW: 2.6, color: 0xb3ab99
+});
+scene.add(pavingNetwork);
 // 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
 for (let i = 0; i < 110; i++) {
   const x = (Math.random() - 0.5) * 240;
@@ -466,11 +496,12 @@ for (let i = 0; i < 14; i++) {
   spawnGrassCenters.push({ x: Math.sin(ang) * dist, z: 89 - Math.cos(ang) * dist, r: 2.3 + Math.random() * 0.9 });
 }
 const grassField = createGrassField({
-  // 全局均匀草簇作草地底色（26000），另加 48 个簇生斑块（每块约 200 簇、半径约 2.8m，斑块内约 8 簇/㎡），
-  // 把局部密度集中到玩家常走的草坪，形成和平精英式“成片拨开穿越”，也更符合真实草丛簇生形态；单 draw call。
-  count: 26000, halfW: 138, halfD: 118,
-  patchCount: 48, patchPer: 200, patchRadius: 2.8, patchCenters: spawnGrassCenters,
-  canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z, 0.8) && groundHeightAt(x, z) < 0.1
+  // 全局均匀草簇作草地底色（33000），另加 58 个簇生斑块（每块约 230 簇、半径约 2.8m，斑块内约 9 簇/㎡），
+  // 把局部密度集中到玩家常走的草坪，形成和平精英式“成片拨开穿越”，也更符合真实草丛簇生形态。
+  // #77 起内部按 20m 网格分块 InstancedMesh（视锥剔除 + 局部更新 + 增量上传），加密后仍流畅不晕。
+  count: 33000, halfW: 138, halfD: 118,
+  patchCount: 58, patchPer: 230, patchRadius: 2.8, patchCenters: spawnGrassCenters,
+  canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z, 0.8) && groundHeightAt(x, z) < 0.1 && !inShore(x, z) && !inPaving(x, z)
 });
 scene.add(grassField);
 
@@ -552,22 +583,83 @@ function pickNpcTarget(home, r) {
   return { X: home.X, Z: home.Z };
 }
 
-/* 解卡：NPC 出生/被挤入碰撞盒时，螺旋搜索最近的无碰撞点推出，避免分轴移动死锁 */
-function unstickNpc(n) {
-  const p = n.g.position;
-  if (!blocked(p.x, p.z)) return false;
-  // 半径覆盖大殿身 footprint（半宽可达 5m）+ 碰撞膨胀，确保能逃出深盒
-  for (let rad = 0.35; rad <= 7.0; rad += 0.35) {
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2;
-      const x = p.x + Math.cos(a) * rad, z = p.z + Math.sin(a) * rad;
-      if (!blocked(x, z) && !inWater(x, z)) {
-        p.x = x; p.z = z; n.stuck = 0;
-        return true;
-      }
+/* #78 保证 NPC 出生/锚点开阔：pickNpcTarget 兜底可能返回殿身中心（blocked），
+   逐级扩大半径螺旋搜索非碰撞/非水面/非景点中心的落点，避免“出生即在盒内”导致 inBad 与救援瞬移 */
+function pickOpenSpawn(home, roam) {
+  const s = pickNpcTarget(home, roam);
+  if (!blocked(s.X, s.Z) && !inWater(s.X, s.Z)) return s;
+  for (let r = roam + 2; r <= 16; r += 2) {
+    for (let k = 0; k < 24; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const x = home.X + Math.cos(a) * r, z = home.Z + Math.sin(a) * r;
+      if (!blocked(x, z) && !inWater(x, z) && !nearSpot(x, z, 1.0)) return { X: x, Z: z };
     }
   }
-  return false;
+  return s;
+}
+
+/* #78 为 NPC 生成以 center 为中心、按极角排序的闭合环形可行路线：
+   每个航点在基准方向附近避障搜索，相邻边采样校验，保证沿环行走时不穿殿身/水面，
+   让 NPC 沿明确路线持续运动（而非随机乱点、长时间呆站）。 */
+function buildNpcRoute(center, radius, count) {
+  // #78 统一走共享健壮闭合环生成（候选池 + 扇区选点 + 穿障边绕行插入 + 去重后绝不回退重复点），
+  // 开阔度要求航点及周围 1.15m 八方向无碰撞/水面/景点中心，避免落在回廊/台基窄缝；
+  // 密集小环（如 browse 3.2m）找不到足够开阔点时会自动扩大半径并补足 ≥2 个不同航点，根治同点冻结。
+  const isFree = (x, z) => {
+    if (blocked(x, z) || inWater(x, z) || nearSpot(x, z, 1.5)) return false;
+    for (let k = 0; k < 8; k++) {
+      const aa = (k / 8) * Math.PI * 2;
+      const sx = x + Math.cos(aa) * 1.15, sz = z + Math.sin(aa) * 1.15;
+      if (blocked(sx, sz) || inWater(sx, sz)) return false;
+    }
+    return true;
+  };
+  const arr = buildLoopRoute({ x: center.X, z: center.Z }, radius, count, isFree);
+  return arr.map((p) => ({ X: p.x, Z: p.z }));
+}
+/* 沿闭合路线推进到下一航点；路线缺失时回退随机选点（兼容 guard/异常） */
+function nextWaypoint(n) {
+  if (n.route && n.route.length) {
+    n.wpIndex = (n.wpIndex + 1) % n.route.length;
+    return n.route[n.wpIndex];
+  }
+  return pickNpcTarget(n.home, n.roam || 4.5);
+}
+
+/* 解卡：NPC 出生/被挤入碰撞盒时，用共享 rescueNpc 由近及远推出（#78，限 4.5m 减少瞬移） */
+function unstickNpc(n) {
+  return rescueNpc(n, (x, z) => blocked(x, z) || inWater(x, z), 4.5);
+}
+
+/* #78 glb 精模碰撞盒异步加入后的校正（对齐 tour）：
+   1) 身处新盒/水面的 NPC 用渐进脱困（近距小挪、远距跨帧走出，不做单帧大跳）；
+   2) 路线任一航点落入新碰撞盒/水面，则围绕开阔出生点重建闭合环线并重设最近航点。幂等。 */
+function reconcileGardenNpcs() {
+  if (!npcs || !npcs.length) return;
+  const isB = (x, z) => blocked(x, z) || inWater(x, z);
+  for (const n of npcs) {
+    const p = n.g.position;
+    if (isB(p.x, p.z)) startRescue(n, isB, 14, 2.2);
+    if (n.route && n.route.length && n.route.some((w) => isB(w.X, w.Z))) {
+      const center = n.start || pickOpenSpawn(n.home, n.roam || 4.5);
+      const rr = n.behavior === 'work' ? 1.7 : n.behavior === 'play' ? 3.0
+        : n.behavior === 'browse' ? 3.2 : Math.max(6, (n.roam || 4.5) + 1.5);
+      const cnt = n.behavior === 'work' ? 3 : n.behavior === 'play' ? 4 : n.behavior === 'browse' ? 4 : 5;
+      const routeOk = (r) => r.length >= 2 && r.every((w) => !blocked(w.X, w.Z) && !inWater(w.X, w.Z));
+      let route = buildNpcRoute(center, rr, cnt);
+      if (!routeOk(route)) route = buildNpcRoute(center, Math.max(8, (n.roam || 4.5) + 2), 5);
+      if (!routeOk(route)) {
+        const b2 = pickOpenSpawn(center, Math.max(6, n.roam || 4.5));
+        route = [{ X: center.X, Z: center.Z }, { X: b2.X, Z: b2.Z }];
+      }
+      n.route = route;
+      let best = 0, bd = Infinity;
+      route.forEach((w, k) => { const d = Math.hypot(w.X - p.x, w.Z - p.z); if (d < bd) { bd = d; best = k; } });
+      n.wpIndex = best;
+      n.target = route[best];
+      n.state = 'idle'; n.wait = 0.4;
+    }
+  }
 }
 
 SCENES.forEach((s) => {
@@ -579,7 +671,7 @@ SCENES.forEach((s) => {
   const roam = ['village', 'mountain', 'garden'].includes(sp.variant) ? 6.5 : 4.5;
   for (let i = 0; i < crowd; i++) {
     const home = { X: p.X, Z: p.Z };
-    const start = pickNpcTarget(home, roam);
+    const start = pickOpenSpawn(home, roam); // #78 出生点必须开阔，避免落在殿身盒/水面内
     const role = pickRole(sp);
     const behavior = behaviorFor(role, sp);
     const person = makePerson(role);
@@ -587,17 +679,43 @@ SCENES.forEach((s) => {
     person.rotation.y = Math.random() * Math.PI * 2;
     scene.add(person);
     // 站岗/劳作的固定锚点：出生点附近找一个无碰撞点（可在台明/月台）
-    const anchor = (behavior === 'guard' || behavior === 'work') ? pickNpcTarget(home, 3.2) : null;
+    const anchor = (behavior === 'guard' || behavior === 'work') ? pickOpenSpawn(home, 3.2) : null;
     const speed = role === 'child' ? 2.4 + Math.random() * 0.8
       : role === 'official' ? 0.95 + Math.random() * 0.3
       : role === 'guard' ? 0
       : 1.05 + Math.random() * 0.7;
+    // #78 为非站岗 NPC 生成闭合环形路线（按行为决定中心/半径/点数），沿明确路线持续运动
+    let route = [], wpIndex = 0;
+    if (behavior !== 'guard') {
+      // #78 路线围绕“开阔出生点/劳作锚点”而非殿身中心 home 生成，避免密集院落环带全是碰撞盒导致单点/穿障
+      const rc = behavior === 'work' ? (anchor || start) : start;
+      // #78 巡行环半径取 roam+1.5（至少 6m），让航点落在建筑外围开阔甬道/广场，避开回廊台基窄缝
+      const rr = behavior === 'work' ? 1.7 : behavior === 'play' ? 3.0 : behavior === 'browse' ? 3.2 : Math.max(6, roam + 1.5);
+      const cnt = behavior === 'work' ? 3 : behavior === 'play' ? 4 : behavior === 'browse' ? 4 : (5 + Math.floor(Math.random() * 2));
+      route = buildNpcRoute(rc, rr, cnt);
+      // #78 极端密集区双保险：路线过短(<2)或含 blocked/水面航点时，围绕开阔出生点用更大巡逻环重建；
+      // 仍失败则用两个开阔点往返，保证每条路线都由可行走航点组成（验收 badWp/adjDup 归零）
+      const routeOk = (r) => r.length >= 2 && r.every((w) => !blocked(w.X, w.Z) && !inWater(w.X, w.Z));
+      if (!routeOk(route)) {
+        route = buildNpcRoute(start, Math.max(8, roam + 2), 5);
+      }
+      if (!routeOk(route)) {
+        const b2 = pickOpenSpawn(start, Math.max(6, roam));
+        route = [{ X: start.X, Z: start.Z }, { X: b2.X, Z: b2.Z }];
+      }
+      let best = 0, bd = Infinity;
+      route.forEach((w, i) => { const d = Math.hypot(w.X - start.X, w.Z - start.Z); if (d < bd) { bd = d; best = i; } });
+      // #78 wpIndex 始终等于当前 target 航点索引：首次即走向离出生点最近的航点，
+      // 到达后 nextWaypoint 直接推进到下一点（修复旧版 best-1 导致到点后多停一个 idle 周期）
+      wpIndex = best;
+    }
     npcs.push({
-      g: person, home, role, sceneId: s.id, behavior,
+      g: person, home, start, role, sceneId: s.id, behavior,
       anchor: anchor || { X: start.X, Z: start.Z },
-      target: pickNpcTarget(home, roam),
+      route, wpIndex,
+      target: route.length ? route[wpIndex] : pickOpenSpawn(home, roam),
       state: behavior === 'guard' ? 'guard' : 'idle',
-      wait: 1 + Math.random() * 3,
+      wait: 0.6 + Math.random() * 1.6, // #78 初始短停，尽快进入路线运动
       speed, roam, t: Math.random() * 10,
       pose: behavior === 'guard' ? 'guard' : 'stand',
       stuck: 0, lookAtPlayer: false, bubbleT: 2 + Math.random() * 6,
@@ -610,14 +728,8 @@ SCENES.forEach((s) => {
 
 /* NPC 分轴碰撞移动：撞建筑/陈设/水面则该轴回退，累计卡住时间用于重选目标 */
 function npcMove(n, vx, vz, dt) {
-  const p = n.g.position;
-  const nx = p.x + vx * dt, nz = p.z + vz * dt;
-  let moved = false;
-  if (!blocked(nx, p.z)) { p.x = nx; moved = true; }
-  if (!blocked(p.x, nz)) { p.z = nz; moved = true; }
-  if (moved) n.stuck = Math.max(0, n.stuck - dt * 2.5);
-  else n.stuck += dt;
-  return moved;
+  // #78 统一走共享健壮移动：分轴碰撞 + 撞障绕行 + 按实际位移计 stuck（isBlocked 用本页 blocked）
+  return moveNpc(n, vx, vz, dt, blocked);
 }
 
 /* NPC 之间软分离，避免重叠扎堆（O(n²)，n≈80 可接受） */
@@ -695,6 +807,16 @@ function updateNpcs(dt) {
     n.t += dt;
     const p = n.g.position;
     const dPlayer = Math.hypot(px - p.x, pz - p.z);
+    const isB = (x, z) => blocked(x, z) || inWater(x, z);
+
+    // #78 渐进脱困优先：glb 异步盒/被挤入后，朝脱困目标快步走出（跨帧、受速度限制，无单帧瞬移）
+    if (n._rescue) {
+      const moved = stepRescue(n, isB, dt, n.speed);
+      n.pose = 'walk';
+      if (moved) n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(n._rescue.x - p.x, n._rescue.z - p.z), 10, dt);
+      animatePerson(n.g, 'walk', n.t);
+      continue;
+    }
 
     // 正在与玩家对话：原地停留并面向玩家（最高优先）
     if (typeof gp !== 'undefined' && gp && gp.talkingNpc === n) {
@@ -714,20 +836,15 @@ function updateNpcs(dt) {
       const targetYaw = n.lookAtPlayer ? Math.atan2(px - p.x, pz - p.z) : n.faceYaw;
       n.g.rotation.y = dampAngle(n.g.rotation.y, targetYaw, 8, dt);
     } else if (n.behavior === 'work') {
-      // 劳作：锚点附近小范围往返，到点做劳作姿态
+      // 劳作：沿锚点周围小环路线往返，到点做劳作姿态
       if (n.state === 'idle') {
         n.pose = 'work';
         n.wait -= dt;
-        if (n.wait <= 0) {
-          const a = Math.random() * Math.PI * 2, rr = 0.6 + Math.random() * 1.1;
-          const tx = n.anchor.X + Math.cos(a) * rr, tz = n.anchor.Z + Math.sin(a) * rr;
-          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
-          n.state = 'walk';
-        }
+        if (n.wait <= 0) { n.target = nextWaypoint(n); n.state = 'walk'; } // #78 沿劳作小环顺序走
       } else {
         const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
         if (dist < 0.35 || n.stuck > 0.8) {
-          n.state = 'idle'; n.wait = 2.2 + Math.random() * 2.5; n.pose = 'work';
+          n.state = 'idle'; n.wait = n.stuck > 0.8 ? 0.25 : 1.8 + Math.random() * 1.6; n.pose = 'work';
         } else if (!yieldToPlayer) {
           n.pose = 'walk';
           if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
@@ -743,20 +860,15 @@ function updateNpcs(dt) {
         }
       }
     } else if (n.behavior === 'play') {
-      // 孩童：家附近快速奔跑，短停
+      // 孩童：沿家周围小环快速奔跑，短停
       if (n.state === 'idle') {
         n.pose = 'stand';
         n.wait -= dt;
-        if (n.wait <= 0) {
-          const a = Math.random() * Math.PI * 2, rr = 1.5 + Math.random() * 2.2;
-          const tx = n.home.X + Math.cos(a) * rr, tz = n.home.Z + Math.sin(a) * rr;
-          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
-          n.state = 'walk';
-        }
+        if (n.wait <= 0) { n.target = nextWaypoint(n); n.state = 'walk'; } // #78 沿小环奔跑
       } else {
         const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
         if (dist < 0.4 || n.stuck > 0.7) {
-          n.state = 'idle'; n.wait = 0.5 + Math.random() * 1.0; n.pose = 'stand';
+          n.state = 'idle'; n.wait = n.stuck > 0.7 ? 0.2 : 0.5 + Math.random() * 1.0; n.pose = 'stand';
         } else if (!yieldToPlayer) {
           n.pose = 'run';
           if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
@@ -765,20 +877,15 @@ function updateNpcs(dt) {
         } else { n.pose = 'stand'; }
       }
     } else if (n.behavior === 'browse') {
-      // 驻足观景：缓慢走到观景点，停留较久并面向景点中心
+      // 驻足观景：沿观景环依次走到观景点，停留较久并面向景点中心
       if (n.state === 'idle') {
         n.pose = 'stand';
         n.wait -= dt;
-        if (n.wait <= 0) {
-          const a = Math.random() * Math.PI * 2, rr = 1.5 + Math.random() * 2.5;
-          const tx = n.home.X + Math.cos(a) * rr, tz = n.home.Z + Math.sin(a) * rr;
-          if (!blocked(tx, tz) && !inWater(tx, tz)) n.target = { X: tx, Z: tz };
-          n.state = 'walk';
-        }
+        if (n.wait <= 0) { n.target = nextWaypoint(n); n.state = 'walk'; } // #78 沿观景环依次驻足
       } else {
         const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
         if (dist < 0.4 || n.stuck > 0.8) {
-          n.state = 'idle'; n.wait = 3.5 + Math.random() * 3.5; n.pose = 'stand';
+          n.state = 'idle'; n.wait = n.stuck > 0.8 ? 0.25 : 2.6 + Math.random() * 2.4; n.pose = 'stand';
           n.faceYaw = Math.atan2(n.home.X - p.x, n.home.Z - p.z);
         } else if (!yieldToPlayer) {
           n.pose = 'walk';
@@ -788,15 +895,17 @@ function updateNpcs(dt) {
         } else { n.pose = 'stand'; }
       }
     } else {
-      // patrol 巡行/闲逛（官员/游人/伙计）
+      // patrol 巡行/闲逛（官员/游人/伙计）：沿闭合环线顺序巡逻，到点短暂驻足后继续
       if (n.state === 'idle') {
         n.pose = 'stand';
         n.wait -= dt;
-        if (n.wait <= 0) { n.target = pickNpcTarget(n.home, n.roam); n.state = 'walk'; }
+        if (n.wait <= 0) { n.target = nextWaypoint(n); n.state = 'walk'; } // #78 沿闭合环线顺序巡逻
       } else {
         const dx = n.target.X - p.x, dz = n.target.Z - p.z, dist = Math.hypot(dx, dz);
         if (dist < 0.4 || n.stuck > 0.9) {
-          n.state = 'idle'; n.wait = 2 + Math.random() * 3.5; n.pose = 'stand';
+          n.state = 'idle';
+          n.wait = n.stuck > 0.9 ? 0.25 : 0.8 + Math.random() * 1.4; // #78 呆站由 2–5.5s 缩短到 0.8–2.2s
+          n.pose = 'stand';
         } else if (!yieldToPlayer) {
           n.pose = 'walk';
           if (npcMove(n, dx / dist * n.speed, dz / dist * n.speed, dt)) {
@@ -820,8 +929,37 @@ function updateNpcs(dt) {
       }
     }
 
-    // 误入碰撞盒（出生点/被挤）时立即推出，避免卡死
-    unstickNpc(n);
+    // 误入碰撞盒/水面（出生点/被挤/glb 异步盒）时渐进推出：近距小挪、远距跨帧走出，杜绝单帧瞬移；
+    // 被建筑/陈设挡住卡住时主动绕障挪到附近可达点并跳到下一航点，避免窄缝原地空转（#78 路线鲁棒性）
+    if (blocked(p.x, p.z) || inWater(p.x, p.z)) {
+      const rr = startRescue(n, isB, 9, 2.2);
+      if (rr === 'walking') {
+        stepRescue(n, isB, dt, n.speed); // 本帧立即推进一次，后续由循环开头的 _rescue 分支继续
+      } else if (rr === 'fail') {
+        n.stuck = 0;
+        if (n.route && n.route.length) n.target = nextWaypoint(n);
+      }
+    } else if (n.stuck > 0.55) {
+      // 卡在障碍前（当前点并不在碰撞盒内）：只在 1.0m 内做朝目标方向的小幅侧移，
+      // 避免大半径瞬间传送（maxStep 受控、视觉不跳变）；仍不通则放弃该航点、跳到下一航点，
+      // 由 moveNpc 的绕障继续推进，保证 NPC 持续运动而非冻结（#78）
+      let rescued = false;
+      const tryFree = (x, z) => !blocked(x, z) && !inWater(x, z);
+      const tx = n.target.X, tz = n.target.Z;
+      const baseAng = Math.atan2(tz - p.z, tx - p.x);
+      for (let rad = 0.3; rad <= 1.0 && !rescued; rad += 0.25) {
+        for (let k = 0; k < 12; k++) {
+          const a = baseAng + (k - 5.5) * 0.3;
+          const x = p.x + Math.cos(a) * rad, z = p.z + Math.sin(a) * rad;
+          if (tryFree(x, z)) {
+            p.x = x; p.z = z; n.stuck = 0; rescued = true;
+            if (n.route && n.route.length) n.target = nextWaypoint(n);
+            break;
+          }
+        }
+      }
+      if (!rescued) { n.stuck = 0; if (n.route && n.route.length) n.target = nextWaypoint(n); }
+    }
 
     // 脚下贴合台基/台阶高度（NPC 可自然上下台明，不陷地）
     const gh = groundHeightAt(p.x, p.z);
@@ -932,6 +1070,10 @@ window.addEventListener('keydown', (e) => {
   keys[k] = true;
   if (!walk.active) return;
   if (gp.inputBlocked()) return; // 对话 / 引导遮罩期间屏蔽行走动作
+  // 行走模式下空格归游戏（跳跃）：阻止浏览器把 Space 当作“点击当前聚焦按钮”。
+  // 否则鼠标点过“行走漫游”后按钮保持焦点，按空格会在 keyup 再次触发该按钮、退出行走并
+  // 把 player.visible 置 false，表现为“人物一跳起来就消失”。
+  if (k === ' ') e.preventDefault();
   if (k === 'z') playerState.prone = !playerState.prone;
   if (k === 'x') { playerState.crawl = !playerState.crawl; if (playerState.crawl) playerState.prone = false; }
   if (k === 'f') playerState.attackT = 0.6;
@@ -1153,6 +1295,7 @@ function setWalkMode(on) {
   player.visible = on;
   touch.setVisible(on);
   if (on) {
+    btnMode.blur(); // 进入行走即移除按钮焦点，避免空格/回车误触“行走漫游”按钮而退出、隐藏玩家
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
     let px = camera.position.x + dir.x * 3, pz = camera.position.z + dir.z * 3;
@@ -1277,10 +1420,10 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
-  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson,
+  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
-  unstickNpc, pickNpcTarget,
+  unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
   setPitch: (v) => { pitch = v; },
 };
@@ -1524,10 +1667,11 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   mixers.forEach((m) => m.update(dt));
-  updateNpcs(dt);
+  if (!(window.__DEBUG && window.__DEBUG.pauseNpc)) updateNpcs(dt); // #78 验收钩子：手动固定步长驱动时暂停主循环 NPC 更新
   if (walk.active) updateWalk(dt); else controls.update();
   gp.update(dt);
   updateAtmosphere(dt);
+  dayNight.update(dt); // #81 昼夜自动循环
   // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
   if (!walk.active) {
     labelMeta.forEach(({ sprite, X, Z }) => {

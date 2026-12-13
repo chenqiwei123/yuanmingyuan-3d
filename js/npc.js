@@ -7,7 +7,7 @@
  *  所有部件共享材质、控制 mesh 数量，依赖视锥剔除控制每帧 draw call。
  * ========================================================================== */
 import * as THREE from 'three';
-import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=24';
+import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=26';
 
 const ROBE = {
   official: M.robeOfficial,
@@ -194,8 +194,13 @@ export function makePerson(role = 'guest') {
   nose.position.set(0, -0.016, 0.141);
   nose.scale.set(0.6, 1.1, 0.6);
   head.add(nose);
-  // 嘴：薄唇片，颜色柔和
-  box(0.042, 0.0055, 0.009, LIP, 0, -0.073, 0.134, head);
+  // 嘴：上扬微笑（两端高、唇中低的贝塞尔细管），让每位 NPC 都带笑意，替代平直薄唇
+  const npcSmile = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-0.025, -0.066, 0.137),
+      new THREE.Vector3(0, -0.083, 0.142),
+      new THREE.Vector3(0.025, -0.066, 0.137)), 14, 0.0046, 6, false), LIP);
+  head.add(npcSmile);
   [-1, 1].forEach((s) => {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), SKIN);
     ear.position.set(s * 0.14, 0.0, -0.002);
@@ -315,10 +320,240 @@ export function makePerson(role = 'guest') {
  * 部件级动画：走/跑（摆腿+摆臂+袍摆+起伏+重心）、蹲/跳/趴/攻击/爬行、
  * 劳作/站岗/待机。兼容无 hem 的主角哪吒。
  * ========================================================================== */
+/* ============================================================================
+ * NPC 健壮移动（#78 路线鲁棒性）
+ *  - 分轴碰撞：x / z 分别试探，撞建筑/台基/栏杆/水面则该轴回退；
+ *  - 局部绕行：直走推进不足期望 35%（撞上柱/栏杆/台基角等小障碍）时，
+ *    沿目标方向的左右垂直方向与斜前方试探可达点，绕开障碍而非原地冻结；
+ *  - 卡死计数按“实际位移”更新：修复旧实现中某轴速度分量≈0 时零位移仍被
+ *    判为 moved、导致 stuck 永不累积、NPC 在轴对齐障碍前永久停住的问题。
+ *  isBlocked(x,z) 由页面提供（碰撞盒 + 水面等），garden/tour 共用。
+ *  返回本帧是否产生有效位移。
+ * ========================================================================== */
+export function moveNpc(n, vx, vz, dt, isBlocked) {
+  const p = n.g.position;
+  const wantX = vx * dt, wantZ = vz * dt;
+  const bx = p.x, bz = p.z;
+  if (!isBlocked(p.x + wantX, p.z)) p.x += wantX;
+  if (!isBlocked(p.x, p.z + wantZ)) p.z += wantZ;
+  let moved = Math.hypot(p.x - bx, p.z - bz);
+  const wantLen = Math.hypot(wantX, wantZ);
+  if (moved < wantLen * 0.35 && wantLen > 1e-5) {
+    const vl = Math.hypot(vx, vz) || 1;
+    const ux = vx / vl, uz = vz / vl;
+    const px = -uz, pz = ux; // 目标方向的垂直向量（左右两侧）
+    const step = Math.min(0.42, Math.max(0.12, wantLen * 2.6));
+    // 候选方向：优先沿上一帧选定的绕行方向（墙跟随，避免左右振荡原地打转），再试左右垂直/斜前
+    const dirs = [];
+    if (n._avoidDir) dirs.push([n._avoidDir.x, n._avoidDir.z]);
+    dirs.push([px, pz], [-px, -pz],
+      [ux * 0.55 + px * 0.85, uz * 0.55 + pz * 0.85],
+      [ux * 0.55 - px * 0.85, uz * 0.55 - pz * 0.85]);
+    for (const [cx, cz] of dirs) {
+      const cl = Math.hypot(cx, cz) || 1;
+      const tx = p.x + (cx / cl) * step, tz = p.z + (cz / cl) * step;
+      if (!isBlocked(tx, tz)) {
+        p.x = tx; p.z = tz;
+        n._avoidDir = { x: cx / cl, z: cz / cl }; // 记忆绕行方向，下一帧继续沿墙滑动
+        moved = Math.hypot(p.x - bx, p.z - bz);
+        break;
+      }
+    }
+  } else if (moved >= wantLen * 0.35) {
+    n._avoidDir = null; // 直走恢复，清除绕行记忆
+  }
+  if (moved > Math.max(0.004, wantLen * 0.3)) n.stuck = Math.max(0, (n.stuck || 0) - dt * 2.5);
+  else n.stuck = (n.stuck || 0) + dt;
+  return moved > 0.004;
+}
+
+/* 误入碰撞盒/水面时的解卡推出（#78）：从当前位置由近及远螺旋搜索第一个可达点并移出，
+   优先小半径以减少瞬移感；用于出生点/被 NPC 挤入、或 glb 精模碰撞盒异步加入后纠正。
+   isBlocked(x,z) 由页面提供（碰撞 + 水面）。返回是否成功推出。 */
+export function rescueNpc(n, isBlocked, maxRad = 4.5) {
+  const p = n.g.position;
+  if (!isBlocked(p.x, p.z)) return false;
+  for (let rad = 0.3; rad <= maxRad; rad += 0.3) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + rad * 0.7;
+      const x = p.x + Math.cos(a) * rad, z = p.z + Math.sin(a) * rad;
+      if (!isBlocked(x, z)) { p.x = x; p.z = z; n.stuck = 0; return true; }
+    }
+  }
+  return false;
+}
+
+/* 渐进脱困（#78 防单帧瞬移）：NPC 误入碰撞盒/水面（含 glb 精模碰撞盒异步加入）时，
+   先在 nearRad 内由近及远立即推出（第一个开阔点通常 <1m，视觉为小步挪出）；
+   若近距无出口（身处大盒深处），则在 maxRad 内找一个开阔目标点存入 n._rescue，
+   由 stepRescue 跨帧快步走出，避免旧实现单帧把 NPC 瞬移 4–9m（验收 maxStep 超标 / 视觉跳变）。
+   返回 'ok'（已脱困）| 'walking'（已设渐进目标，需后续 stepRescue）| 'fail'（找不到出口）。 */
+export function startRescue(n, isBlocked, maxRad = 9, nearRad = 2.2) {
+  const p = n.g.position;
+  if (!isBlocked(p.x, p.z)) { n._rescue = null; return 'ok'; }
+  if (rescueNpc(n, isBlocked, nearRad)) { n._rescue = null; return 'ok'; }
+  for (let rad = nearRad + 0.3; rad <= maxRad; rad += 0.35) {
+    for (let k = 0; k < 20; k++) {
+      const a = (k / 20) * Math.PI * 2 + rad * 0.7;
+      const x = p.x + Math.cos(a) * rad, z = p.z + Math.sin(a) * rad;
+      if (!isBlocked(x, z)) { n._rescue = { x, z, t: 0 }; n.stuck = 0; return 'walking'; }
+    }
+  }
+  return 'fail';
+}
+
+/* 每帧推进渐进脱困：朝 n._rescue 目标以 1.5 倍速度移动（受 dt 限制，无瞬移）；
+   到达 / 超时 / 已离开碰撞区且接近目标后清除目标。返回本帧是否产生位移。 */
+export function stepRescue(n, isBlocked, dt, speed) {
+  const r = n._rescue;
+  if (!r) return false;
+  const p = n.g.position;
+  r.t += dt;
+  const dx = r.x - p.x, dz = r.z - p.z, d = Math.hypot(dx, dz);
+  if (d < 0.45 || r.t > 8 || (!isBlocked(p.x, p.z) && d < 1.4)) { n._rescue = null; return false; }
+  const sp = Math.max(speed || 1.2, 1.2) * 1.5;
+  const moved = moveNpc(n, (dx / d) * sp, (dz / d) * sp, dt, isBlocked);
+  // 盒内兜底：身处大盒深处时分轴移动的每个候选点都 blocked，moveNpc 第一步即被挡死；
+  // 此时直接由近及远移到开阔点脱困（占位盒根治后正常不会走到这一步，仅作极端兜底，避免永久卡死）
+  if (moved < 0.02 && isBlocked(p.x, p.z)) {
+    if (rescueNpc(n, isBlocked, 14)) { n._rescue = null; return true; }
+  }
+  return moved;
+}
+
+/* ============================================================================
+ * 健壮闭合环形路线生成（#78 根治“重复航点 / 穿障边 / 密集区无点”导致的 NPC 冻结）
+ *  - 候选：在 center 周围多环带、按期望极角分扇区选 count 个互不过近(minGap)的开阔点；
+ *  - 穿障边：相邻边(含闭合)0.55m 采样，穿障则在中点垂直方向插入开阔绕行点（最多 count*2 个）；
+ *  - 去重：合并 <cleanGap 的近点；清洗后不足 2 点则从候选补回，绝不回退到含重复坐标的原始数组；
+ *  - 密集区：主环带失败时逐轮扩大半径（最多 4 轮）+ 候选池补足，保证返回 ≥2 个不同航点。
+ * isFree(x,z) 由页面提供（碰撞盒 + 水面 + 景点中心等）。统一用 {x,z}，页面可自行映射大写 X/Z。
+ * ========================================================================== */
+export function buildLoopRoute(center, radius, count, isFree, opts = {}) {
+  const minGap = opts.minGap || 1.7;
+  const cleanGap = opts.cleanGap || 1.4;
+  const baseA = Math.random() * Math.PI * 2;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const free = (x, z) => { try { return !!isFree(x, z); } catch (e) { return false; } };
+  const candAt = (wantA, rBase, rLo, rHi, spread) => {
+    for (let t = 0; t < 22; t++) {
+      const aa = wantA + (Math.random() - 0.5) * spread;
+      const rr = rBase * (rLo + Math.random() * (rHi - rLo));
+      const x = center.x + Math.cos(aa) * rr, z = center.z + Math.sin(aa) * rr;
+      if (free(x, z)) return { x, z };
+    }
+    return null;
+  };
+  const genOnce = (R) => {
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const wantA = baseA + (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      let pt = null;
+      for (let t = 0; t < 16 && !pt; t++) {
+        const c = candAt(wantA, R, 0.55, 1.15, 1.0);
+        if (c && pts.every((q) => dist(q, c) >= minGap)) pt = c;
+      }
+      for (let t = 0; t < 16 && !pt; t++) {
+        const c = candAt(wantA, R * 1.2, 0.6, 1.4, 1.8);
+        if (c && pts.every((q) => dist(q, c) >= minGap)) pt = c;
+      }
+      if (pt) pts.push(pt);
+    }
+    return pts;
+  };
+
+  // 1) 逐轮扩大半径生成，直到凑够 count（至少 3 个）
+  let pts = [];
+  for (let attempt = 0; attempt < 4 && pts.length < Math.min(3, count); attempt++) {
+    pts = genOnce(radius * (1 + attempt * 0.45));
+  }
+  // 2) 仍不足：多环带候选池补足到至少 2 个不同点
+  if (pts.length < 2) {
+    const pool = [];
+    for (let ring = 0; ring < 6 && pool.length < 48; ring++) {
+      const R = radius * (0.5 + ring * 0.35);
+      for (let k = 0; k < 24; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const x = center.x + Math.cos(a) * R, z = center.z + Math.sin(a) * R;
+        if (free(x, z)) pool.push({ x, z });
+      }
+    }
+    for (const c of pool) {
+      if (pts.every((q) => dist(q, c) >= minGap)) pts.push(c);
+      if (pts.length >= Math.max(2, count)) break;
+    }
+  }
+  // 3) 极端封闭兜底：调用方 center 为开阔出生点，理论上不会为空；为空时给中心单点（绝不构造 blocked 点）
+  if (pts.length === 0) {
+    pts = [{ x: center.x, z: center.z }];
+  }
+
+  // 4) 穿障边：在中点垂直方向插入开阔绕行点（每轮插入后重扫，最多 count*2 个）
+  const edgeBlocked = (a, b) => {
+    const seg = Math.max(4, Math.ceil(dist(a, b) / 0.55));
+    for (let s = 1; s < seg; s++) {
+      const x = a.x + (b.x - a.x) * s / seg, z = a.z + (b.z - a.z) * s / seg;
+      if (!free(x, z)) return true;
+    }
+    return false;
+  };
+  const insertDetour = (a, b) => {
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+    const px = -dz / L, pz = dx / L;
+    for (const side of [1, -1]) {
+      for (let t = 0; t < 10; t++) {
+        const off = (0.8 + Math.random() * 1.4) * side;
+        const along = (Math.random() - 0.5) * 0.5;
+        const x = mx + px * off + (dx / L) * along, z = mz + pz * off + (dz / L) * along;
+        if (free(x, z) && pts.every((q) => dist(q, { x, z }) >= cleanGap)) return { x, z };
+      }
+    }
+    return null;
+  };
+  let inserts = 0;
+  for (let pass = 0; pass < 3 && inserts < count * 2; pass++) {
+    let changed = false;
+    const m = pts.length;
+    for (let i = 0; i < m; i++) {
+      const a = pts[i], b = pts[(i + 1) % m];
+      if (edgeBlocked(a, b)) {
+        const d = insertDetour(a, b);
+        if (d) { pts.splice(i + 1, 0, d); inserts++; changed = true; break; }
+      }
+    }
+    if (!changed) break;
+  }
+
+  // 5) 去重合并近点（绝不回退到含重复坐标的原始数组）
+  const cleaned = [];
+  for (const pt of pts) {
+    const last = cleaned[cleaned.length - 1];
+    if (!last || dist(last, pt) >= cleanGap) cleaned.push(pt);
+  }
+  while (cleaned.length > 2 && dist(cleaned[0], cleaned[cleaned.length - 1]) < cleanGap) cleaned.pop();
+  if (cleaned.length < 2) {
+    // 极端密集区：在中心周围扩大环带找第二个“开阔且足够远”的点；
+    // 找不到则保留单个开阔点（绝不构造 blocked 航点），由页面调用层重建大半径路线
+    const base = cleaned[0] || { x: center.x, z: center.z };
+    let second = null;
+    for (let ring = 0; ring < 14 && !second; ring++) {
+      const R = radius * (0.6 + ring * 0.4);
+      for (let k = 0; k < 28; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const x = center.x + Math.cos(a) * R, z = center.z + Math.sin(a) * R;
+        if (dist({ x, z }, base) >= minGap && free(x, z)) { second = { x, z }; break; }
+      }
+    }
+    if (second) { cleaned.length = 0; cleaned.push(base, second); }
+  }
+  return cleaned;
+}
+
 export function animatePerson(g, pose, t, dt) {
   const p = g.userData && g.userData.parts;
   if (!p) return;
-  const { body, head, armL, armR, legL, legR, hem, kneeL, kneeR, footL, footR } = p;
+  const { body, head, armL, armR, legL, legR, hem, kneeL, kneeR, footL, footR, eyeL, eyeR } = p;
   const dtc = (typeof dt === 'number' && dt > 0) ? dt : 0.016;
 
   body.rotation.set(0, 0, 0);
@@ -462,5 +697,20 @@ export function animatePerson(g, pose, t, dt) {
     if (footR) footR.rotation.x = THREE.MathUtils.lerp(footR.rotation.x, Math.PI / 2 - 0.1, pb);
     // 头抬起，脸朝前下方（能看到侧脸/眼睛），避免完全埋地
     head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.72, pb);
+  }
+
+  /* —— 眨眼：仅对带 eyeL/eyeR 眼组的角色（主角哪吒）生效；约 4.4s 一次、闭合 0.16s，
+        让“活泼眼神”在待机/行走时也有生命感；NPC 无眼组则自动跳过。 —— */
+  if (eyeL || eyeR) {
+    if (typeof g.userData._blinkOff !== 'number') g.userData._blinkOff = Math.random() * 4;
+    const cycle = 4.4;
+    const bt = (t + g.userData._blinkOff) % cycle;
+    let blink = 1;
+    if (bt > cycle - 0.16) {
+      const k = Math.min(1, Math.max(0, (bt - (cycle - 0.16)) / 0.16));
+      blink = 1 - Math.sin(k * Math.PI) * 0.94;
+    }
+    if (eyeL) eyeL.scale.y = blink;
+    if (eyeR) eyeR.scale.y = blink;
   }
 }

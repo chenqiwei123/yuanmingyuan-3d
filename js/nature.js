@@ -167,10 +167,8 @@ export function createGrassField({
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
-  // 每簇基础变换 + 当前弯曲强度（CPU 交互用，避免每帧重建对象）
-  const tufts = [];
-  // 先收集全部簇（全局均匀 + 簇生斑块），再一次性建 InstancedMesh，
-  // 使斑块草与全局草共用同一个实例网格与同一套 updateGrass 倒伏交互（单 draw call）。
+  // 先收集全部簇（全局均匀 + 簇生斑块），再按空间网格分块建 InstancedMesh（见下方分块构建），
+  // 斑块草与全局草共用同一套 updateGrass 倒伏交互。
   const items = [];
   const addTuft = (x, z) => {
     if (canPlace && !canPlace(x, z)) return false;
@@ -231,28 +229,58 @@ export function createGrassField({
       if (addTuft(ct.x + Math.cos(ang) * rr, ct.z + Math.sin(ang) * rr)) n++;
     }
   }
-  // 一次性创建实例网格并填充
-  const total = items.length;
-  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(total, 1));
-  for (let i = 0; i < total; i++) {
-    const it = items[i];
-    dummy.position.set(it.x, y, it.z);
-    dummy.rotation.set(0, it.rotY, 0);
-    dummy.scale.set(it.sx, it.sy, it.sz);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    c.setHSL(it.hue, it.sat, it.lit);
-    mesh.setColorAt(i, c);
-    tufts.push({ x: it.x, z: it.z, rotY: it.rotY, sx: it.sx, sy: it.sy, sz: it.sz, bend: 0 });
+  // —— 空间分块（#77 流畅度）：按 CELL 米网格把草簇拆成多个 InstancedMesh（chunk）。
+  // 每块独立包围球 + 视锥剔除（视野外不渲染）；updateGrass 只遍历玩家附近 3×3 块与仍在回弹的块，
+  // 且仅上传发生变化块的 instanceMatrix，避免旧版“每帧全量遍历 3.5 万簇 + 全量上传约 2MB + 全量渲染”
+  // 造成的缺帧/卡顿/眩晕。对外仍返回带 updateGrass 的 Object3D（Group），scene.add / .visible 兼容。
+  const CELL = 20;
+  const group = new THREE.Group();
+  group.name = 'grassField';
+  // 共享草叶几何：把包围球设为单个 cell 的局部球（chunk mesh 定位到 cell 中心、实例用局部坐标），
+  // Three r160 的视锥剔除用 geometry.boundingSphere，故按 cell 尺寸保守设置，保证不被错误剔除。
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.35, 0), CELL * 0.78);
+  const bucketMap = new Map();
+  for (const it of items) {
+    const cx = Math.floor(it.x / CELL), cz = Math.floor(it.z / CELL);
+    const key = cx + ',' + cz;
+    let b = bucketMap.get(key);
+    if (!b) { b = { cx, cz, list: [] }; bucketMap.set(key, b); }
+    b.list.push(it);
   }
-  mesh.count = total;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  mesh.patchCenters = centers; // 实际生效的斑块中心（供验收/调试定位）
+  const chunks = [];
+  const chunkByKey = new Map();
+  for (const b of bucketMap.values()) {
+    const n = b.list.length;
+    const mesh = new THREE.InstancedMesh(geo, mat, n);
+    mesh.position.set(b.cx * CELL, 0, b.cz * CELL);
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    const tufts = [];
+    for (let i = 0; i < n; i++) {
+      const it = b.list[i];
+      const lx = it.x - b.cx * CELL, lz = it.z - b.cz * CELL;
+      dummy.position.set(lx, y, lz);
+      dummy.rotation.set(0, it.rotY, 0);
+      dummy.scale.set(it.sx, it.sy, it.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      c.setHSL(it.hue, it.sat, it.lit);
+      mesh.setColorAt(i, c);
+      tufts.push({ x: it.x, z: it.z, lx, lz, rotY: it.rotY, sx: it.sx, sy: it.sy, sz: it.sz, bend: 0 });
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+    const ch = { mesh, tufts, cx: b.cx, cz: b.cz, active: false, maxBend: 0 };
+    chunks.push(ch);
+    chunkByKey.set(b.cx + ',' + b.cz, ch);
+  }
+  group.patchCenters = centers; // 实际生效的斑块中心（供验收/调试定位）
+  group.userData.chunks = chunks;
+  group.userData.cell = CELL;
+  group.userData.tuftCount = items.length;
 
-  // —— 玩家穿越交互：附近草簇倒伏/拨开，离开回弹 ——
+  // —— 玩家穿越交互：附近草簇倒伏/拨开，离开后阻尼回弹（分块局部更新）——
   const R = 4.6;                 // 影响半径（米）：第三人称远景下扩大响应范围，保证玩家周围一圈草被拨开
   const MAX_ANGLE = 1.05;        // 最大倒伏角（弧度，约 60°，穿越时明显拨开）
   const axis = new THREE.Vector3();
@@ -261,19 +289,11 @@ export function createGrassField({
   const qFinal = new THREE.Quaternion();
   const eul = new THREE.Euler();
   let lastX = 0, lastZ = 0, hasLast = false, velX = 0, velZ = 0;
-  mesh.updateGrass = function (px, pz, dt) {
-    dt = Math.min(Math.max(dt, 0.001), 0.05);
-    if (hasLast) {
-      const ivx = (px - lastX) / dt, ivz = (pz - lastZ) / dt;
-      velX += (ivx - velX) * 0.25;
-      velZ += (ivz - velZ) * 0.25;
-    }
-    lastX = px; lastZ = pz; hasLast = true;
-    const speed = Math.hypot(velX, velZ);
-    const moving = speed > 0.6;
-    const dirX = moving ? velX / speed : 0, dirZ = moving ? velZ / speed : 0;
-    const moveK = Math.min(speed / 4.5, 1);
-    let dirty = false;
+
+  // 更新单个 chunk；返回是否有矩阵变化
+  function updateChunk(ch, px, pz, dt, dirX, dirZ, moveK) {
+    const { mesh, tufts } = ch;
+    let dirty = false, maxBend = 0;
     for (let i = 0; i < tufts.length; i++) {
       const t = tufts[i];
       const dx = t.x - px, dz = t.z - pz;
@@ -288,6 +308,7 @@ export function createGrassField({
       const prev = t.bend;
       t.bend += (target - t.bend) * (1 - Math.exp(-14 * dt));
       if (t.bend < 0.002 && target === 0) t.bend = 0;
+      if (t.bend > maxBend) maxBend = t.bend;
       if (Math.abs(t.bend - prev) > 0.0008 || t.bend > 0.002) {
         dirty = true;
         if (t.bend > 0.002) {
@@ -301,14 +322,14 @@ export function createGrassField({
           eul.set(0, t.rotY, 0);
           qBase.setFromEuler(eul);
           qFinal.copy(qBend).multiply(qBase);
-          dummy.position.set(t.x, y, t.z);
+          dummy.position.set(t.lx, y, t.lz);
           dummy.quaternion.copy(qFinal);
           dummy.scale.set(t.sx, t.sy, t.sz);
           dummy.updateMatrix();
           mesh.setMatrixAt(i, dummy.matrix);
         } else {
           // 回弹到基础矩阵
-          dummy.position.set(t.x, y, t.z);
+          dummy.position.set(t.lx, y, t.lz);
           dummy.rotation.set(0, t.rotY, 0);
           dummy.scale.set(t.sx, t.sy, t.sz);
           dummy.updateMatrix();
@@ -316,9 +337,39 @@ export function createGrassField({
         }
       }
     }
+    ch.maxBend = maxBend;
+    ch.active = maxBend > 0.002;
     if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    return dirty;
+  }
+
+  group.updateGrass = function (px, pz, dt) {
+    dt = Math.min(Math.max(dt, 0.001), 0.05);
+    if (hasLast) {
+      const ivx = (px - lastX) / dt, ivz = (pz - lastZ) / dt;
+      velX += (ivx - velX) * 0.25;
+      velZ += (ivz - velZ) * 0.25;
+    }
+    lastX = px; lastZ = pz; hasLast = true;
+    const speed = Math.hypot(velX, velZ);
+    const moving = speed > 0.6;
+    const dirX = moving ? velX / speed : 0, dirZ = moving ? velZ / speed : 0;
+    const moveK = Math.min(speed / 4.5, 1);
+
+    // 玩家所在 cell 及周围 3×3（R=4.6 < CELL=20，3×3 足以覆盖玩家在 cell 边缘时伸入相邻块的草）
+    const pcx = Math.floor(px / CELL), pcz = Math.floor(pz / CELL);
+    const set = new Set();
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const ch = chunkByKey.get((pcx + dx) + ',' + (pcz + dz));
+        if (ch) set.add(ch);
+      }
+    }
+    // 仍在回弹的块也要继续更新，直到草完全恢复直立
+    for (const ch of chunks) if (ch.active) set.add(ch);
+    for (const ch of set) updateChunk(ch, px, pz, dt, dirX, dirZ, moveK);
   };
-  return mesh;
+  return group;
 }
 
 /* ---------------- 荷塘构件几何 ---------------- */
@@ -551,4 +602,257 @@ export function makeSkyDome(topHex, horizonHex, radius = 620) {
   sky.frustumCulled = false;
   sky.renderOrder = -1;
   return sky;
+}
+
+/* ============================================================================
+ * #80 水陆分界线：石砌水线环 + 岸坡滩地环 + 沿水线随机石块；登记 shoreZones
+ * 供草簇/植被避让（inShore），让“水面—驳岸—陆地”三层边界清晰、真实。
+ * 注意：岸线只做视觉与植被避让，不加入 NPC blocked，避免阻断巡逻路线。
+ * ========================================================================== */
+export const shoreZones = [];
+export function inShore(x, z) {
+  for (const s of shoreZones) {
+    const dx = (x - s.x) / s.rx, dz = (z - s.z) / s.rz;
+    if (dx * dx + dz * dz < 1.24 * 1.24) return true; // 岸坡外环 r*1.18 + 余量
+  }
+  return false;
+}
+export function createShoreline(x, z, r, sx = 1, sz = 1, opts = {}) {
+  const g = new THREE.Group();
+  g.userData.isShoreline = true;
+  const stoneColor = opts.stone || 0x9c968a;
+  const bankColor = opts.bank || 0x857d5e;
+  // ① 岸坡滩地环（土色 r*1.00~r*1.18），缓坡过渡到草地
+  const bank = new THREE.Mesh(
+    new THREE.RingGeometry(r * 1.0, r * 1.18, 64, 1),
+    new THREE.MeshStandardMaterial({ color: bankColor, roughness: 0.98, side: THREE.DoubleSide })
+  );
+  bank.rotation.x = -Math.PI / 2;
+  bank.position.set(x, 0.026, z);
+  bank.scale.set(sx, sz, 1);
+  bank.receiveShadow = true;
+  g.add(bank);
+  // ② 石砌水线环（灰石 r*0.92~r*1.03），压在水陆交界，形成清晰硬边
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(r * 0.92, r * 1.03, 64, 1),
+    new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.92, side: THREE.DoubleSide })
+  );
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.set(x, 0.052, z);
+  rim.scale.set(sx, sz, 1);
+  rim.receiveShadow = true;
+  g.add(rim);
+  // ③ 沿水线随机散布的半埋石块（低模十二面体，非均匀缩放）
+  const n = opts.stones || 18;
+  const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
+  const rockMat = new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.95, flatShading: true });
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, n);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
+        v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const rr = r * (0.98 + Math.random() * 0.16);
+    const px = x + Math.cos(a) * rr * sx;
+    const pz = z + Math.sin(a) * rr * sz;
+    e.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
+    q.setFromEuler(e);
+    const s = 0.5 + Math.random() * 0.9;
+    sc.set(s * (0.8 + Math.random() * 0.5), s * (0.55 + Math.random() * 0.4), s * (0.8 + Math.random() * 0.5));
+    v.set(px, 0.05 + Math.random() * 0.08, pz);
+    m4.compose(v, q, sc);
+    rocks.setMatrixAt(i, m4);
+  }
+  rocks.castShadow = true;
+  rocks.receiveShadow = true;
+  g.add(rocks);
+  shoreZones.push({ x, z, rx: r * sx, rz: r * sz });
+  return g;
+}
+
+/* ============================================================================
+ * #79 建筑之间明显分界线：院落石板铺装 + 景点间石板甬道（纯视觉，不进碰撞）
+ *  - 院落：每个景点周围按网格铺石板，仅在 isBlocked 为 false 处放置，天然避开殿身/水面/树石
+ *  - 甬道：每个点连最近的 connectK 个邻居（去重无向边），沿连线每 gap 铺横向双列石板，遇障断开
+ *  - 全部石板合并为一个 InstancedMesh（扁平 Box），单次绘制；石板微随机旋转/尺寸，避免机械感
+ *  - pavingYards 登记院落圆，供草簇避让（inPaving），防止草从石板下穿出
+ * points: [{x,z,r?}]；opts: {yardR,pathW,gap,color,isBlocked,connectK,y}
+ * ========================================================================== */
+export const pavingYards = [];
+export function inPaving(x, z) {
+  for (const y of pavingYards) {
+    const dx = x - y.x, dz = z - y.z;
+    if (dx * dx + dz * dz < (y.r + 0.4) * (y.r + 0.4)) return true;
+  }
+  return false;
+}
+export function createPavingNetwork(points, opts = {}) {
+  const y = opts.y ?? 0.024;
+  const color = opts.color ?? 0xb3ab99;
+  const yardR = opts.yardR ?? 6.5;
+  const pathW = opts.pathW ?? 2.6;
+  const gap = opts.gap ?? 1.15;
+  const connectK = opts.connectK ?? 2;
+  const isBlocked = opts.isBlocked || (() => false);
+  const slabs = [];
+  const ok = (x, z) => !isBlocked(x, z);
+  // ① 院落铺装：景点周围网格（间距 1.35m），圆内、非障碍处放石板
+  const grid = 1.35;
+  for (const pt of points) {
+    const R = pt.r || yardR;
+    pavingYards.push({ x: pt.x, z: pt.z, r: R });
+    for (let gx = -R; gx <= R; gx += grid) {
+      for (let gz = -R; gz <= R; gz += grid) {
+        const x = pt.x + gx, z = pt.z + gz;
+        if (gx * gx + gz * gz > R * R) continue;
+        if (!ok(x, z)) continue;
+        slabs.push({ x, z, ry: (Math.random() - 0.5) * 0.12, sx: 1.16 + Math.random() * 0.14, sz: 1.16 + Math.random() * 0.14 });
+      }
+    }
+  }
+  // ② 甬道：每个点连最近的 connectK 个邻居（去重无向边），沿连线铺横向双列石板
+  const edges = new Set();
+  const ekey = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+  for (let i = 0; i < points.length; i++) {
+    const near = points.map((p, j) => ({ j, d: Math.hypot(p.x - points[i].x, p.z - points[i].z) }))
+      .filter((o) => o.j !== i).sort((a, b) => a.d - b.d).slice(0, connectK);
+    for (const o of near) edges.add(ekey(i, o.j));
+  }
+  for (const ek of edges) {
+    const [i, j] = ek.split('_').map(Number);
+    const a = points[i], b = points[j];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+    if (len < 1) continue;
+    const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
+    const steps = Math.floor(len / gap);
+    for (let s = 1; s < steps; s++) {
+      const cx = a.x + ux * (s * gap), cz = a.z + uz * (s * gap);
+      for (const side of [-1, 1]) {
+        const x = cx + px * side * pathW * 0.25, z = cz + pz * side * pathW * 0.25;
+        if (!ok(x, z)) continue;
+        slabs.push({ x, z, ry: Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.08, sx: 1.04, sz: gap * 0.92 });
+      }
+    }
+  }
+  // ③ 合并为一个 InstancedMesh（石板顶约 y=0.054，略高于草地/分区色，低于水面 0.04 附近的岸线石环）
+  const geo = new THREE.BoxGeometry(1, 0.06, 1);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.97 });
+  const mesh = new THREE.InstancedMesh(geo, mat, slabs.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
+        v = new THREE.Vector3(), sc = new THREE.Vector3();
+  slabs.forEach((s, i) => {
+    e.set(0, s.ry || 0, 0); q.setFromEuler(e);
+    v.set(s.x, y, s.z); sc.set(s.sx, 1, s.sz);
+    m4.compose(v, q, sc);
+    mesh.setMatrixAt(i, m4);
+  });
+  mesh.receiveShadow = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.userData.slabCount = slabs.length;
+  return group;
+}
+
+/* ============================================================================
+ * #81 昼夜系统：一天内晨/午/昏/夜的天空、雾、半球光、太阳光（夜晚转月光）连续变化
+ *  - 关键帧颜色 smoothstep 插值；太阳沿天穹弧运动，入夜后切换为对侧月亮
+ *  - 兼容两种天空：makeSkyDome 的 topColor/horizonColor(Color) 与 garden 自定义
+ *    skyDome 的 uTop/uMid/uLow(Vector3, sRGB 直写)
+ *  - 自带可折叠时段面板（晨/午/昏/夜 + 自动循环），无需改 HTML
+ *  返回控制器 { time, auto, night, setTime, setAuto, update }
+ * ========================================================================== */
+const DAY_KEYS = [
+  { t: 0,    top: 0x0d1530, hor: 0x26325a, fog: 0x1c2748, hs: 0x4a5c92, hg: 0x26201a, hi: 0.62, sc: 0xaec4f0, si: 0.5 },
+  { t: 5,    top: 0x16224a, hor: 0x4a4468, fog: 0x2c3050, hs: 0x46588a, hg: 0x221d18, hi: 0.55, sc: 0xaec4f0, si: 0.42 },
+  { t: 6.2,  top: 0x5a7ab8, hor: 0xf0a06a, fog: 0xd8a888, hs: 0xc8b0a0, hg: 0x4a3a2e, hi: 0.80, sc: 0xffb070, si: 0.90 },
+  { t: 8,    top: 0x5a9bd8, hor: 0xd6e4ee, fog: 0xc8d4dc, hs: 0xd8e2ea, hg: 0x5a5140, hi: 1.10, sc: 0xfff1d6, si: 1.30 },
+  { t: 12,   top: 0x4f93d6, hor: 0xd8e6f0, fog: 0xcdd8e0, hs: 0xd8e2ea, hg: 0x5a5140, hi: 1.20, sc: 0xfff6e0, si: 1.45 },
+  { t: 16,   top: 0x5a9bd8, hor: 0xdce6ee, fog: 0xcdd8e0, hs: 0xd8e2ea, hg: 0x5a5140, hi: 1.10, sc: 0xfff1d6, si: 1.30 },
+  { t: 17.8, top: 0x4a6aa8, hor: 0xf0a060, fog: 0xd8a078, hs: 0xd0b098, hg: 0x4a3a2e, hi: 0.85, sc: 0xffa860, si: 0.95 },
+  { t: 19,   top: 0x2a3568, hor: 0xc06048, fog: 0x6a4a58, hs: 0x4a4a70, hg: 0x1e1818, hi: 0.50, sc: 0xd07050, si: 0.40 },
+  { t: 20.5, top: 0x0d1530, hor: 0x26325a, fog: 0x1c2748, hs: 0x4a5c92, hg: 0x26201a, hi: 0.62, sc: 0xaec4f0, si: 0.5 },
+  { t: 24,   top: 0x0d1530, hor: 0x26325a, fog: 0x1c2748, hs: 0x4a5c92, hg: 0x26201a, hi: 0.62, sc: 0xaec4f0, si: 0.5 }
+];
+export function createDayNight(opts) {
+  const { scene, hemi, sun, fog, background, skyMeshes = [], dayLength = 120, start = 9.5 } = opts;
+  if (sun && sun.target) scene.add(sun.target);
+  const tmpTop = new THREE.Color(), tmpHor = new THREE.Color(), tmpMid = new THREE.Color();
+  const tmpFog = new THREE.Color(), tmpHs = new THREE.Color(), tmpHg = new THREE.Color(), tmpSc = new THREE.Color();
+  const vecFromColor = (c, v) => { const h = c.getHex(); v.set(((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255); };
+  function setSky(sky, top, hor) {
+    const u = sky.material && sky.material.uniforms;
+    if (!u) return;
+    if (u.topColor && u.horizonColor) { u.topColor.value.copy(top); u.horizonColor.value.copy(hor); }
+    if (u.uTop && u.uMid && u.uLow) {
+      tmpMid.copy(top).lerp(hor, 0.5);
+      vecFromColor(top, u.uTop.value); vecFromColor(tmpMid, u.uMid.value); vecFromColor(hor, u.uLow.value);
+    }
+  }
+  function sample(time) {
+    let a = DAY_KEYS[0], b = DAY_KEYS[DAY_KEYS.length - 1];
+    for (let i = 0; i < DAY_KEYS.length - 1; i++) {
+      if (time >= DAY_KEYS[i].t && time <= DAY_KEYS[i + 1].t) { a = DAY_KEYS[i]; b = DAY_KEYS[i + 1]; break; }
+    }
+    let u = (time - a.t) / Math.max(1e-4, b.t - a.t);
+    u = u * u * (3 - 2 * u);
+    const mix = (hexA, hexB, out) => out.set(hexA).lerp(new THREE.Color(hexB), u);
+    mix(a.top, b.top, tmpTop); mix(a.hor, b.hor, tmpHor); mix(a.fog, b.fog, tmpFog);
+    mix(a.hs, b.hs, tmpHs); mix(a.hg, b.hg, tmpHg); mix(a.sc, b.sc, tmpSc);
+    return { hi: a.hi + (b.hi - a.hi) * u, si: a.si + (b.si - a.si) * u };
+  }
+  const ctrl = {
+    time: start, auto: true, night: 0,
+    setTime(t) { this.time = ((t % 24) + 24) % 24; this.apply(); },
+    setAuto(on) { this.auto = !!on; if (ui.autoBtn) ui.autoBtn.textContent = this.auto ? '⏸ 暂停自动' : '▶ 自动循环'; },
+    update(dt) { if (this.auto) this.time = (this.time + dt * 24 / dayLength) % 24; this.apply(); },
+    apply() {
+      const k = sample(this.time);
+      const ang = ((this.time - 6) / 12) * Math.PI;
+      const elev = Math.sin(ang);
+      this.night = THREE.MathUtils.clamp((-elev + 0.12) / 0.5, 0, 1);
+      const R = 130;
+      if (sun) {
+        if (elev > -0.08) { sun.position.set(Math.cos(ang) * R, Math.max(elev, 0.06) * R, 42); }
+        else { sun.position.set(-Math.cos(ang) * R, Math.max(-elev, 0.06) * R, -28); }
+        sun.intensity = k.si; sun.color.copy(tmpSc);
+      }
+      if (hemi) { hemi.color.copy(tmpHs); hemi.groundColor.copy(tmpHg); hemi.intensity = k.hi; }
+      for (const sky of skyMeshes) setSky(sky, tmpTop, tmpHor);
+      if (background) background.copy(tmpFog);
+      if (fog) fog.color.copy(tmpFog);
+      if (ui.timeEl) {
+        const hh = Math.floor(this.time), mm = Math.floor((this.time - hh) * 60);
+        ui.timeEl.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+        ui.icoEl.textContent = this.night > 0.6 ? '🌙' : (this.time < 7.5 || this.time > 17.5 ? '🌇' : '☀️');
+      }
+    }
+  };
+  // —— 可折叠时段面板（默认收起为小胶囊，避免遮挡游戏 HUD）——
+  const btnStyle = 'padding:6px 0;border-radius:8px;border:1px solid rgba(201,163,92,.5);background:rgba(201,163,92,.16);color:#f0e6cf;cursor:pointer;font-size:13px;';
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99999;font-family:"Microsoft YaHei",sans-serif;user-select:none;';
+  const pill = document.createElement('div');
+  pill.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(20,24,32,.72);color:#f0e6cf;border:1px solid rgba(201,163,92,.6);cursor:pointer;font-size:13px;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.35);';
+  pill.innerHTML = '<span id="dn-ico">☀️</span><span id="dn-time">09:30</span><span style="opacity:.72">昼夜</span>';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'display:none;margin-top:8px;padding:10px;border-radius:12px;background:rgba(20,24,32,.85);border:1px solid rgba(201,163,92,.5);backdrop-filter:blur(6px);min-width:168px;';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;';
+  [['晨', 6.3], ['午', 12], ['昏', 18], ['夜', 22]].forEach(([label, t]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.style.cssText = btnStyle;
+    b.onclick = (e) => { e.stopPropagation(); ctrl.setTime(t); ctrl.setAuto(false); };
+    row.appendChild(b);
+  });
+  panel.appendChild(row);
+  const autoBtn = document.createElement('button');
+  autoBtn.textContent = '⏸ 暂停自动'; autoBtn.style.cssText = btnStyle + 'margin-top:6px;width:100%;';
+  autoBtn.onclick = (e) => { e.stopPropagation(); ctrl.setAuto(!ctrl.auto); };
+  panel.appendChild(autoBtn);
+  pill.onclick = () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; };
+  wrap.appendChild(pill); wrap.appendChild(panel);
+  document.body.appendChild(wrap);
+  const ui = { timeEl: pill.querySelector('#dn-time'), icoEl: pill.querySelector('#dn-ico'), autoBtn };
+  ctrl.apply();
+  return ctrl;
 }

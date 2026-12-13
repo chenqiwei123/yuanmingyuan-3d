@@ -1749,20 +1749,92 @@ function buildNezha(g) {
   body.add(head);
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), M.skin);
   head.add(skull);
-  // 大眼睛：眼白 + 前凸黑瞳
+  // —— 面部：Q 版大眼（眼白/虹膜/瞳孔/双高光/上眼线）+ 弯笑眉 + 鼻 + 张嘴笑 + 腮红 ——
+  const EYE_HI_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const IRIS_NEZHA = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.28 });
+  const MOUTH_DARK = new THREE.MeshStandardMaterial({ color: 0x7c2a20, roughness: 0.6 });
+  const TONGUE_MAT = new THREE.MeshStandardMaterial({ color: 0xe98b8b, roughness: 0.65 });
+  const BLUSH_MAT = new THREE.MeshBasicMaterial({ color: 0xf39a9a, transparent: true, opacity: 0.5, depthWrite: false });
+
+  // 每只眼一个 Group（原点在眼中心），眨眼时整体纵向闭合，避免眼白/瞳孔/高光错位
+  const eyeL = new THREE.Group();
+  const eyeR = new THREE.Group();
+  eyeL.position.set(-0.082, 0.028, 0.15);
+  eyeR.position.set(0.082, 0.028, 0.15);
+  head.add(eyeL, eyeR);
   [-1, 1].forEach((s) => {
-    const w = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), EYE_WHITE_MAT);
-    w.position.set(s * 0.075, 0.02, 0.155);
-    head.add(w);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), EYE_MAT);
-    pupil.position.set(s * 0.075, 0.015, 0.19);
-    head.add(pupil);
-    // 浓眉上挑
-    const brow = box(0.09, 0.025, 0.02, EYE_MAT, s * 0.075, 0.1, 0.16, head);
-    brow.rotation.z = -s * 0.35;
+    const eye = s < 0 ? eyeL : eyeR;
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 12), EYE_WHITE_MAT);
+    w.scale.set(1, 1.08, 0.55);
+    eye.add(w);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), IRIS_NEZHA);
+    iris.scale.set(1, 1, 0.5);
+    iris.position.set(0, -0.004, 0.032);
+    eye.add(iris);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 8), EYE_MAT);
+    pupil.scale.set(1, 1, 0.5);
+    pupil.position.set(0, -0.006, 0.047);
+    eye.add(pupil);
+    // 双眼神光（一大一小、偏左上），让眼神灵动活泼
+    const hi1 = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), EYE_HI_MAT);
+    hi1.position.set(-0.013, 0.017, 0.058);
+    eye.add(hi1);
+    const hi2 = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 4), EYE_HI_MAT);
+    hi2.position.set(0.013, -0.012, 0.059);
+    eye.add(hi2);
+    // 上眼线：沿眼白上缘的细弧，强化笑眼轮廓
+    const lid = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 18, Math.PI), EYE_MAT);
+    lid.position.set(0, 0.006, 0.03);
+    eye.add(lid);
   });
-  // 嘴
-  const mouth = box(0.06, 0.02, 0.02, NEZHA_RED, 0, -0.06, 0.17, head);
+  // 弯笑眉（∩ 形弧，眉尾外端略上扬，柔和亲切，替代原先上挑的凶眉）
+  [-1, 1].forEach((s) => {
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.009, 6, 14, Math.PI), EYE_MAT);
+    brow.position.set(s * 0.082, 0.112, 0.16);
+    brow.rotation.z = s * 0.1;
+    head.add(brow);
+  });
+  // 小巧鼻子（Q 版弱化凸起）
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), M.skin);
+  nose.scale.set(0.8, 1, 0.7);
+  nose.position.set(0, -0.014, 0.176);
+  head.add(nose);
+  // 开心大笑（笑脸强化）：明显张开的深色口腔 + 舌头 + 两端高高上扬的红唇贝塞尔管 + 嘴角笑纹
+  const mouth = new THREE.Group();
+  mouth.position.set(0, -0.058, 0.166);
+  head.add(mouth);
+  const cavity = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), MOUTH_DARK);
+  cavity.scale.set(1.32, 0.66, 0.34);
+  cavity.position.set(0, -0.01, 0);
+  mouth.add(cavity);
+  const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), TONGUE_MAT);
+  tongue.scale.set(1.32, 0.52, 0.32);
+  tongue.position.set(0, -0.026, 0.012);
+  mouth.add(tongue);
+  // 上扬红唇：嘴角明显高于唇中，弧度更大，一眼可见的笑容
+  const smileCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.056, 0.014, 0.02),
+    new THREE.Vector3(0, -0.04, 0.026),
+    new THREE.Vector3(0.056, 0.014, 0.02)
+  );
+  const smileTube = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 22, 0.0092, 8, false), NEZHA_RED);
+  mouth.add(smileTube);
+  // 嘴角笑纹（两小段上扬细弧），强化笑意
+  [-1, 1].forEach((s) => {
+    const dimple = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(s * 0.052, 0.012, 0.02),
+        new THREE.Vector3(s * 0.067, 0.021, 0.022),
+        new THREE.Vector3(s * 0.072, 0.035, 0.02)), 10, 0.0042, 6, false), NEZHA_RED);
+    mouth.add(dimple);
+  });
+  // 淡粉腮红（孩童感、活泼可爱）
+  [-1, 1].forEach((s) => {
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), BLUSH_MAT);
+    blush.scale.set(1, 0.62, 0.3);
+    blush.position.set(s * 0.118, -0.038, 0.142);
+    head.add(blush);
+  });
   // 双丸子总角 + 红绳
   [-1, 1].forEach((s) => {
     const bun = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), HAIR_MAT);
@@ -1786,7 +1858,7 @@ function buildNezha(g) {
   g.userData.role = 'nezha';
   // proneY：俯卧时 body 抬升高度（body 局部，按躯干半径贴地）；knee/foot 供俯卧弯膝与赤脚姿态补偿
   g.userData.proneY = 0.18;
-  g.userData.parts = { body, head, armL, armR, legL, legR, kneeL, kneeR, footL, footR };
+  g.userData.parts = { body, head, armL, armR, legL, legR, kneeL, kneeR, footL, footR, eyeL, eyeR };
   return shadowify(g);
 }
 
