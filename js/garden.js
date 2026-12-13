@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { M, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat } from './buildings.js?v=29';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=5';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=6';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
 
@@ -463,6 +463,65 @@ const pavingNetwork = createPavingNetwork(pavingPoints, {
   connectK: 2, pathW: 2.6, color: 0xb3ab99
 });
 scene.add(pavingNetwork);
+
+/* #87c 规划游览主路：依官网《圆明园导览图》黄色步行线走线，把宫门/码头/三园交界与主要景点
+   按官网格局串成连续路网（世界坐标 X 东/Z 南）。采样遇开阔水面自动断开，避免穿湖。
+   主路宽 3.2/3.0 暖浅米，支路宽 2.2~2.6；与景点院落石板（pavingNetwork）形成层级。 */
+const ROUTE_MAIN = 0xc9c0ac, ROUTE_BRANCH = 0xbdb4a0;
+const ROUTES = [
+  // R1 南部主轴：藻园门—长春仙馆南—正大光明—勤政亲贤—曲院风荷—洞天深处—别有洞天—三园交界
+  { width: 3.2, color: ROUTE_MAIN, points: [
+    [-120, 86], [-104, 78], [-88, 70], [-66, 40], [-51.8, 29.4], [-29.4, 29.4], [7, 29.4], [28, 2], [43, -8] ] },
+  // R2 西部—后湖环线：藻园门—山高水长—澹泊宁静—坦坦荡荡—杏花春馆—慈云普护—上下天光—碧桐书院—天然图画—镂月开云—九洲清晏—茹古涵今—长春仙馆
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [-120, 86], [-107.8, -4.2], [-82.6, -15.4], [-82.6, -26.6], [-72, -40], [-52, -40], [-40.6, -37.8],
+    [-37, -14], [-36, -8], [-44, -2], [-65.8, 4.2], [-79.8, -4.2], [-76, 15] ] },
+  // R3a 福海西岸：平湖秋月—涵虚朗鉴—福海码头—接秀山房—澡身浴德—夹镜鸣琴
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [-28, -44], [-22, -28], [-22.4, -18], [-22, -10], [-18, 2], [-10, 4] ] },
+  // R3b 福海北岸—西洋楼：四宜书屋—方壶胜境—谐奇趣
+  { width: 2.6, color: ROUTE_BRANCH, points: [
+    [-18.2, -54.6], [7, -54.6], [35, -81.2] ] },
+  // R3c 西洋楼东西主轴：谐奇趣—养雀笼—方外观—海晏堂—远瀛观—大水法—观水法—线法山—线法画—东门
+  { width: 3.2, color: ROUTE_MAIN, points: [
+    [35, -81.2], [51.8, -81.2], [68.6, -81.2], [78.4, -83.2], [88.2, -81.2], [93.8, -78.4],
+    [95.2, -74.2], [103.6, -79.8], [110.6, -75.6], [120, -72] ] },
+  // R3d 长春园北/东：谐奇趣—法慧寺—宝相寺—泽兰堂—狮子林—蒨园—东侧门
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [35, -81.2], [44, -52], [58, -55], [72, -53], [82.6, -51.8], [102.2, -32.2], [120, -40] ] },
+  // R3e 长春园南岸：含经堂—淳化轩—玉玲珑馆—蒨园
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [63, -18], [71, -20], [77, -32.2], [102.2, -32.2] ] },
+  // R3g 长春园湖西岸：法慧寺—湖西—含经堂（环湖，点均在椭圆岸线外）
+  { width: 2.8, color: ROUTE_MAIN, points: [
+    [44, -52], [39, -46], [38, -38], [41, -30], [52, -19], [63, -18] ] },
+  // R3h 长春园湖东岸：狮子林—湖东—玉玲珑馆（环湖）
+  { width: 2.8, color: ROUTE_MAIN, points: [
+    [82.6, -51.8], [84, -44], [83, -36], [80, -32], [77, -32.2] ] },
+  // R3f 长春园宫门南北两侧（分界墙 A 沿 z=-8，道路退到墙两侧避免路墙重叠；宫门为前后贯通穿堂门）
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [63, -18], [92, -12.5] ] },
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [92, -3.5], [60, -3.5], [43, -6] ] },
+  // R4a 绮春园湖东南岸—宫门：敷春堂—展诗应律—迎晖殿—凌虚阁—绮春园宫门
+  { width: 3.0, color: ROUTE_MAIN, points: [
+    [94, 22], [80, 42], [94, 44], [91, 51.8], [99, 78] ] },
+  // R4b 三园交界—涵秋馆（绮春园西北岸）
+  { width: 2.8, color: ROUTE_MAIN, points: [
+    [43, -8], [58, 10] ] },
+  // R4c 绮春园宫门—正觉寺
+  { width: 2.6, color: ROUTE_BRANCH, points: [
+    [99, 78], [85, 72] ] },
+  // R4d 绮春园环湖西/西南岸（官网环湖黄线；串联待补的松风萝月/春泽斋/生冬室/蘋香榭/天心水面一带）
+  { width: 2.8, color: ROUTE_MAIN, points: [
+    [58, 10], [53, 16], [51.5, 24], [54, 32], [60, 38], [70, 41], [80, 42] ] },
+  // 码头短支线（接入主路）
+  { width: 2.2, color: ROUTE_BRANCH, points: [[-82.6, -26.6], [-80.4, -22]] },  // 后湖码头
+  { width: 2.2, color: ROUTE_BRANCH, points: [[63, -18], [63, -22.5]] },        // 长春园码头
+  { width: 2.2, color: ROUTE_BRANCH, points: [[94, 22], [94.8, 30]] }          // 绮春码头
+];
+const routeNetwork = createRouteRibbon(ROUTES, { isBlocked: (x, z) => inWater(x, z) });
+scene.add(routeNetwork);
 // 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
 for (let i = 0; i < 110; i++) {
   const x = (Math.random() - 0.5) * 240;

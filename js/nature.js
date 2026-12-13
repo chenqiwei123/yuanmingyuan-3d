@@ -754,6 +754,59 @@ export function createPavingNetwork(points, opts = {}) {
 }
 
 /* ============================================================================
+ * #87c 规划游览主路（按官网导览图黄线/车行线手工折线）：沿折线以固定步长铺
+ * 连续薄盒路面（InstancedMesh，按颜色分组）；采样点遇 isBlocked（开阔水面等）
+ * 即断开，避免路面穿湖/穿障碍。routes: [{ points:[[x,z]...], width, color }]
+ * ========================================================================== */
+export function createRouteRibbon(routes, opts = {}) {
+  const step = opts.step ?? 1.2;
+  const thickness = opts.thickness ?? 0.07;
+  const y = opts.y ?? 0.055;
+  const isBlocked = opts.isBlocked || (() => false);
+  const byColor = new Map();
+  let count = 0;
+  for (const r of routes) {
+    const w = r.width ?? 3.0;
+    const col = r.color ?? 0xc9c0ac;
+    const pts = r.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      const ry = Math.atan2(dx, dz);
+      const n = Math.max(1, Math.floor(len / step));
+      for (let s = 0; s < n; s++) {
+        const t = (s + 0.5) / n;
+        const x = ax + dx * t, z = az + dz * t;
+        if (isBlocked(x, z)) continue;
+        if (!byColor.has(col)) byColor.set(col, []);
+        byColor.get(col).push({ x, z, ry, sx: w, sz: (len / n) * 1.18 });
+        count++;
+      }
+    }
+  }
+  const group = new THREE.Group();
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
+        v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (const [col, arr] of byColor) {
+    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.96 });
+    const mesh = new THREE.InstancedMesh(geo, mat, arr.length);
+    arr.forEach((it, i) => {
+      e.set(0, it.ry, 0); q.setFromEuler(e);
+      v.set(it.x, y, it.z); sc.set(it.sx, thickness, it.sz);
+      m4.compose(v, q, sc);
+      mesh.setMatrixAt(i, m4);
+    });
+    mesh.receiveShadow = true;
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+  group.userData.slabCount = count;
+  return group;
+}
+
+/* ============================================================================
  * #81 昼夜系统：一天内晨/午/昏/夜的天空、雾、半球光、太阳光（夜晚转月光）连续变化
  *  - 关键帧颜色 smoothstep 插值；太阳沿天穹弧运动，入夜后切换为对侧月亮
  *  - 兼容两种天空：makeSkyDome 的 topColor/horizonColor(Color) 与 garden 自定义
