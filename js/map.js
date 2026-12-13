@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { classifyScene } from './buildings.js?v=19';
+import { classifyScene } from './buildings.js?v=32';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
@@ -10,7 +10,7 @@ scene.fog = new THREE.Fog(0x18201d, 200, 420);
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 125, 95);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -45,21 +45,21 @@ scene.add(base);
 function patch(cx, cz, w, d, color) {
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(w, d),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: true, opacity: 0.55 })
+    new THREE.MeshStandardMaterial({ color, roughness: 0.95, transparent: true, opacity: 0.42 }) // #94 降透明度，弱化沙盘硬边色块
   );
   m.rotation.x = -Math.PI / 2;
   m.position.set(cx, 0.02, cz);
   scene.add(m);
 }
-patch(-35, -15, 120, 110, 0x55704a);
-patch(55, -25, 85, 95, 0x6b6a4a);
-patch(20, 58, 95, 72, 0x6b5a44);
+patch(-35, -15, 120, 110, 0x5d7d52); // 圆明园：柔和青绿
+patch(55, -25, 85, 95, 0x6f7d4e);    // 长春园：柔和黄绿（去灰黄）
+patch(20, 58, 95, 72, 0x5f7a4a);     // 绮春园：柔和草绿（去棕褐补丁感，与 garden 协调）
 
 // 四块主要水面（与全园漫游页一致）：后湖、福海、长春园西湖、绮春湖
 function water(cx, cz, r, sx, sz) {
   const m = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
-    new THREE.MeshStandardMaterial({ color: 0x2c4a52, roughness: 0.4, transparent: true, opacity: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0x4f8a96, roughness: 0.28, transparent: true, opacity: 0.82 }) // #94 提亮湖蓝绿，与 garden 水面协调
   );
   m.rotation.x = -Math.PI / 2;
   m.scale.set(sx, sz, 1);
