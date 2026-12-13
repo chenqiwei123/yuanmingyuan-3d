@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=5';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=6';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=7';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
-import { natureTextures } from './buildings.js?v=26';
+import { natureTextures } from './buildings.js?v=32';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -90,14 +90,14 @@ function blocked(x, z) {
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb6c4c6);
-scene.fog = new THREE.Fog(0xb6c4c6, 150, 360);
+scene.fog = new THREE.Fog(0xb6c4c6, 210, 470); // #94 推远雾，与 garden 一致，漫游远景不再灰蒙
 const skyDome = makeSkyDome(0x93b8d6, 0xd4ddda);
 scene.add(skyDome);
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(30, 18, 38);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.shadowMap.enabled = true;
@@ -346,7 +346,7 @@ const waterTexTour = makeWaterTexture();
 waterTexTour.repeat.set(6, 6);
 const lake = new THREE.Mesh(
   new THREE.CircleGeometry(34, 48),
-  new THREE.MeshStandardMaterial({ color: 0x3d6b74, roughness: 0.15, metalness: 0.1, map: waterTexTour })
+  new THREE.MeshStandardMaterial({ color: 0x5f9faa, roughness: 0.15, metalness: 0.1, map: waterTexTour }) // #94 提亮湖蓝绿（原 0x3d6b74 偏暗），与 garden 水色协调
 );
 lake.rotation.x = -Math.PI / 2;
 lake.position.set(-22, 0.03, 48);
