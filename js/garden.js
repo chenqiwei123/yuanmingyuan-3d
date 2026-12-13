@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=26';
+import { buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower } from './buildings.js?v=28';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=5';
 import { createTouchControls } from './mobile.js?v=1';
@@ -15,7 +15,7 @@ const byId = window.YMY.byId;
 /* ---------- 渲染基础 ---------- */
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfc9c4);
-scene.fog = new THREE.Fog(0xbfc9c4, 150, 360);
+scene.fog = new THREE.Fog(0xbfc9c4, 150, 340); // #87 收远雾，配合扩大地面让边缘融入背景
 const skyDomeA = makeSkyDome(0x8fb6d9, 0xd6ded4);
 scene.add(skyDomeA);
 
@@ -137,9 +137,9 @@ const LAYOUT_FIX = {
 
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
 const grassTex = makeGrassTexture();
-grassTex.repeat.set(35, 30); // 280×240 地面，每 tile 约 8m
+grassTex.repeat.set(58, 48); // #87 地面扩至 460×380，每 tile 约 8m，边缘推到雾中
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(280, 240),
+  new THREE.PlaneGeometry(460, 380),
   new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
@@ -519,6 +519,58 @@ for (let i = 0; i < 26; i++) {
   scene.add(r);
   addCircle(r.position.x, r.position.z, 0.7 * r.scale.x);
 }
+
+/* ---------- #87 外围皇家围墙 + 墙外林带（遮挡地面边缘、营造园林延伸感；纯视觉无碰撞，位于 world 边界外） ---------- */
+const WALL_X = 120, WALL_Z = 97, WALL_H = 2.8, WALL_SEG = 24, WALL_CORNER = 5;
+(function addBoundaryWall() {
+  const place = (len, x, z, rotY) => {
+    const w = makeWall(len, WALL_H);
+    w.position.set(x, 0, z);
+    w.rotation.y = rotY;
+    scene.add(w);
+  };
+  // 沿 X 的南北墙：两端在角楼墩台边（半宽 WALL_CORNER/2）收头，避免瓦顶在角点交叉
+  const hx = WALL_X - WALL_CORNER / 2;
+  const nx = Math.round((hx * 2) / WALL_SEG);
+  const segX = (hx * 2) / nx;
+  for (let i = 0; i < nx; i++) {
+    const x = -hx + segX * (i + 0.5);
+    place(segX, x, -WALL_Z, 0);
+    place(segX, x,  WALL_Z, 0);
+  }
+  // 沿 Z 的东西墙：同样在角楼边收头
+  const hz = WALL_Z - WALL_CORNER / 2;
+  const nz = Math.round((hz * 2) / WALL_SEG);
+  const segZ = (hz * 2) / nz;
+  for (let i = 0; i < nz; i++) {
+    const z = -hz + segZ * (i + 0.5);
+    place(segZ, -WALL_X, z, Math.PI / 2);
+    place(segZ,  WALL_X, z, Math.PI / 2);
+  }
+  // 四角角楼（更楼）盖住两段墙的转角交接
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const t = makeCornerTower(WALL_CORNER, WALL_H);
+    t.position.set(sx * WALL_X, 0, sz * WALL_Z);
+    scene.add(t);
+  }
+})();
+// 墙外林带：环绕围墙外侧的高大乔木，遮挡空旷草地与地面边缘（纯视觉，不进碰撞）
+(function addOuterForest() {
+  let placed = 0, guard = 0;
+  while (placed < 150 && guard < 3000) {
+    guard++;
+    const x = (Math.random() - 0.5) * 410; // ±205
+    const z = (Math.random() - 0.5) * 340;  // ±170
+    if (Math.abs(x) < 126 && Math.abs(z) < 103) continue; // 仅围墙外侧环带
+    if (Math.abs(x) > 222 || Math.abs(z) > 182) continue; // 地面 460×380 内
+    const kind = Math.random() < 0.12 ? 'blossom' : (Math.random() < 0.5 ? 'pine' : 'plane');
+    const t = makeTree(kind, 1.0 + Math.random() * 0.9);
+    t.position.set(x, 0, z);
+    t.rotation.y = Math.random() * Math.PI * 2;
+    scene.add(t);
+    placed++;
+  }
+})();
 
 /* ---------- #66 草坪草簇（实例化，避让建筑/水面/台基/路径） ---------- */
 /* 出生点（初始相机 (0,64,92) 前方约 3m ≈ (0,89)，面朝 -z）前方扇形预置簇生草丛斑块，

@@ -623,12 +623,27 @@ export function createHall(opts = {}) {
 /* ---------- 附属构件 ---------- */
 
 /* 一段院墙 */
-function makeWall(len, h = 2.2, mat = M.brick) {
+export function makeWall(len, h = 2.2, mat = M.brick) {
   const g = new THREE.Group();
   box(len, h, 0.4, mat, 0, h / 2, 0, g);
   const cap = new THREE.Mesh(hipRoofGeo(len + 0.4, 1.0, 0.5, len * 0.8), M.roofG);
   cap.position.y = h;
   g.add(cap);
+  return shadowify(g);
+}
+
+/* 围墙角楼（更楼）：方形青砖墩台 + 平座檐 + 四棱攒尖顶 + 宝顶。
+   用于四角盖住两段院墙的转角交接，避免两个四坡瓦顶在角点交叉穿插形成黑 V；纯视觉无碰撞。 */
+export function makeCornerTower(size = 5, wallH = 2.8) {
+  const g = new THREE.Group();
+  const baseH = wallH + 0.7;
+  box(size, baseH, size, M.brick, 0, baseH / 2, 0, g);
+  box(size + 0.7, 0.28, size + 0.7, M.stoneDk, 0, baseH + 0.14, 0, g); // 平座檐
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(size * 0.72, 1.9, 4), M.roofG);
+  roof.rotation.y = Math.PI / 4; // 四棱边与方形墩台对齐
+  roof.position.y = baseH + 0.28 + 0.95;
+  g.add(roof);
+  cyl(0.08, 0.12, 0.55, M.roofG, 0, baseH + 0.28 + 1.9 + 0.27, 0, g, 8); // 宝顶
   return shadowify(g);
 }
 
