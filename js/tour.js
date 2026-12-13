@@ -354,11 +354,11 @@ scene.add(createShoreline(-22, 48, 34, 1, 1, { stones: 26 })); // #80 西洋楼�
 const buildingSpots = [
   { x: 0, z: 0, clear: 9 },          // 海晏堂
   { x: -58, z: 12, clear: 9 },       // 谐奇趣
-  { x: -30, z: -16, clear: 7 },      // 养雀笼
-  { x: -15, z: 20, clear: 7 },       // 万花阵
+  { x: -34, z: -10, clear: 7 },      // 养雀笼
+  { x: -52, z: -16, clear: 7 },       // 万花阵
   { x: 22, z: -18, clear: 7 },       // 五竹亭
-  { x: 36, z: 12, clear: 7 },        // 方外观
-  { x: 50, z: -10, clear: 7 },       // 远瀛观
+  { x: -20, z: 6, clear: 7 },        // 方外观
+  { x: 56, z: -16, clear: 7 },       // 远瀛观
   { x: 66, z: 4, clear: 7 },         // 大水法
   { x: 66, z: 24, clear: 7 },        // 观水法
   { x: -22, z: 46, clear: 7 },       // 海岳开襟
@@ -466,11 +466,11 @@ function makePlaceholder(wallColor) {
 
 /* 占位景布置：id -> [x, z, 墙体色] */
 const placeholders = [
-  ['yangquelong', -30, -16, 0xd9b8a4],
-  ['wanhuazhen', -15, 20, 0xd9b8a4],
+  ['yangquelong', -34, -10, 0xd9b8a4],
+  ['wanhuazhen', -52, -16, 0xd9b8a4],
   ['wuzhuting', 22, -18, 0xc9b79a],
-  ['fangwaiguan', 36, 12, 0xd9b8a4],
-  ['yuanyingguan', 50, -10, 0xd9b8a4],
+  ['fangwaiguan', -20, 6, 0xd9b8a4],
+  ['yuanyingguan', 56, -16, 0xd9b8a4],
   ['dashuifa', 66, 4, 0xd8d2c2],
   ['guanshuifa', 66, 24, 0xd8d2c2],
   ['haiyuekaijin', -22, 46, 0xc9b79a],
@@ -513,7 +513,7 @@ const npcs = [];
 const npcSpots = [
   { id: 'haiyantang', x: 0, z: 0, roles: ['attendant', 'lady'] },
   { id: 'xieqiqu', x: -58, z: 12, roles: ['attendant'] },
-  { id: 'fangwaiguan', x: 36, z: 12, roles: ['lady'] },
+  { id: 'fangwaiguan', x: -20, z: 6, roles: ['lady'] },
   { id: 'dashuifa', x: 66, z: 4, roles: ['attendant'] },
 ];
 function pickTourNpc(home) {
@@ -701,9 +701,9 @@ placeholders.forEach(([id, x, z]) => addHotspot(id, x, z));
 /* ---------- 游戏化体验层（与全园漫游共用 gameplay，独立存档） ---------- */
 const tourSpotPos = {
   haiyantang: { X: 0, Z: 0 }, xieqiqu: { X: -58, Z: 12 },
-  yangquelong: { X: -30, Z: -16 }, wanhuazhen: { X: -15, Z: 20 },
-  wuzhuting: { X: 22, Z: -18 }, fangwaiguan: { X: 36, Z: 12 },
-  yuanyingguan: { X: 50, Z: -10 }, dashuifa: { X: 66, Z: 4 },
+  yangquelong: { X: -34, Z: -10 }, wanhuazhen: { X: -52, Z: -16 },
+  wuzhuting: { X: 22, Z: -18 }, fangwaiguan: { X: -20, Z: 6 },
+  yuanyingguan: { X: 56, Z: -16 }, dashuifa: { X: 66, Z: 4 },
   guanshuifa: { X: 66, Z: 24 }, haiyuekaijin: { X: -22, Z: 46 },
 };
 const TOUR_MAIN_QUEST = [
