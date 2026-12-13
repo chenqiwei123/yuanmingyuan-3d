@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { M, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat } from './buildings.js?v=29';
+import { M, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=31';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=6';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=9';
+import { createGameplay } from './gameplay.js?v=10';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -127,12 +127,13 @@ const LAYOUT_FIX = {
   fahuisi:       { dx: -58.2, dz: 5.4 },  // 法慧寺：湖北岸西端、福海-长春园南北堤上
   baoxiangsi:    { dx: -49.8, dz: -3.2 }, // 宝相寺：湖北岸（法慧寺东、泽兰堂西）
 
-  // —— #85 绮春园凤麟洲湖（敷春堂在东岸，涵秋馆在西北岸）——
-  fuchuntang:    { dx: 47.8, dz: 3.8 },  // 敷春堂：凤麟洲湖东岸（原误在西岸）
-  hanqiuguan:    { dx: -5, dz: -25 },     // 涵秋馆：凤麟洲湖西北岸（替换旧 dz12）
-  zhanshiyinglv: { dx: 0.2, dz: 7 },      // 展诗应律：凤麟洲湖南岸
+  // —— #85 绮春园凤麟洲湖（敷春堂在东岸）；#86 依官网导览图校正涵秋馆/展诗应律/茜园方位 ——
+  fuchuntang:    { dx: 52.8, dz: 3.8 },  // 敷春堂：凤麟洲湖东岸（原误在西岸）
+  hanqiuguan:    { dx: 31, dz: -22.5 },     // 涵秋馆：官网在湖东北岸（仙人承露台南），世界(93,10)
+  zhanshiyinglv: { dx: -10.8, dz: -34.5 }, // 展诗应律：官网在湖西北岸（春泽斋东、松风萝月南），世界(68,4)
   yinghuidian:   { dx: 47.8, dz: -19 },   // 迎晖殿：敷春堂正南
-  zhengjuesi:    { dx: 38.8, dz: -5 }    // 正觉寺：绮春园东南（绮春园宫门旁）
+  zhengjuesi:    { dx: 38.8, dz: -5 },    // 正觉寺：绮春园东南（绮春园宫门旁）
+  qianyuan:      { dx: -50.2, dz: 19.2 }  // 蒨园=官网茜园：长春园南缘、长春园宫门西，世界(72,-16)（原误在东南鉴园一带）
 };
 
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
@@ -486,10 +487,10 @@ const ROUTES = [
   { width: 3.2, color: ROUTE_MAIN, points: [
     [35, -81.2], [51.8, -81.2], [68.6, -81.2], [78.4, -83.2], [88.2, -81.2], [93.8, -78.4],
     [95.2, -74.2], [103.6, -79.8], [110.6, -75.6], [120, -72] ] },
-  // R3d 长春园北/东：谐奇趣—法慧寺—宝相寺—泽兰堂—狮子林—蒨园—东侧门
+  // R3d 长春园北/东：谐奇趣—法慧寺—宝相寺—泽兰堂—狮子林—长春园东南—东侧门
   { width: 3.0, color: ROUTE_MAIN, points: [
     [35, -81.2], [44, -52], [58, -55], [72, -53], [82.6, -51.8], [102.2, -32.2], [120, -40] ] },
-  // R3e 长春园南岸：含经堂—淳化轩—玉玲珑馆—蒨园
+  // R3e 长春园南岸：含经堂—淳化轩—玉玲珑馆—长春园东南（鉴园/映清斋方向）
   { width: 3.0, color: ROUTE_MAIN, points: [
     [63, -18], [71, -20], [77, -32.2], [102.2, -32.2] ] },
   // R3g 长春园湖西岸：法慧寺—湖西—含经堂（环湖，点均在椭圆岸线外）
@@ -502,23 +503,23 @@ const ROUTES = [
   { width: 3.0, color: ROUTE_MAIN, points: [
     [63, -18], [92, -12.5] ] },
   { width: 3.0, color: ROUTE_MAIN, points: [
-    [92, -3.5], [60, -3.5], [43, -6] ] },
-  // R4a 绮春园湖东南岸—宫门：敷春堂—展诗应律—迎晖殿—凌虚阁—绮春园宫门
+    [92, -6.2], [60, -6.2], [43, -6] ] },
+  // R4a 绮春园湖东南岸—宫门：敷春堂—迎晖殿—凌虚阁—绮春园宫门（展诗应律在西北岸，见 R4b/R4d）
   { width: 3.0, color: ROUTE_MAIN, points: [
-    [94, 22], [80, 42], [94, 44], [91, 51.8], [99, 78] ] },
-  // R4b 三园交界—涵秋馆（绮春园西北岸）
+    [99, 22], [96, 32], [94, 44], [91, 51.8], [99, 78] ] },
+  // R4b 三园交界—松风萝月—春泽斋（绮春园北岸/西北岸；涵秋馆在东北岸，由院落石板连接）
   { width: 2.8, color: ROUTE_MAIN, points: [
-    [43, -8], [58, 10] ] },
+    [43, -8], [52, -7.5], [58, -6.2], [60, -3], [59, 1], [57, 5], [54.5, 11.5] ] },
   // R4c 绮春园宫门—正觉寺
   { width: 2.6, color: ROUTE_BRANCH, points: [
     [99, 78], [85, 72] ] },
-  // R4d 绮春园环湖西/西南岸（官网环湖黄线；串联待补的松风萝月/春泽斋/生冬室/蘋香榭/天心水面一带）
+  // R4d 绮春园环湖西/西南/南岸（官网环湖黄线；串联春泽斋—生冬室—庄严法界—蘋香榭—滴远—天心水面—鉴碧亭—迎晖殿）
   { width: 2.8, color: ROUTE_MAIN, points: [
-    [58, 10], [53, 16], [51.5, 24], [54, 32], [60, 38], [70, 41], [80, 42] ] },
+    [54.5, 11.5], [54, 15.3], [52.9, 23.5], [55.6, 32.1], [60.6, 38], [67.4, 41.9], [73.6, 43.3], [75.2, 43.4], [83.9, 42.1], [89.2, 39.6], [94, 44] ] },
   // 码头短支线（接入主路）
   { width: 2.2, color: ROUTE_BRANCH, points: [[-82.6, -26.6], [-80.4, -22]] },  // 后湖码头
   { width: 2.2, color: ROUTE_BRANCH, points: [[63, -18], [63, -22.5]] },        // 长春园码头
-  { width: 2.2, color: ROUTE_BRANCH, points: [[94, 22], [94.8, 30]] }          // 绮春码头
+  { width: 2.2, color: ROUTE_BRANCH, points: [[99, 22], [94.8, 30]] }          // 绮春码头
 ];
 const routeNetwork = createRouteRibbon(ROUTES, { isBlocked: (x, z) => inWater(x, z) });
 scene.add(routeNetwork);
@@ -699,6 +700,19 @@ for (const d of DOCK_DEFS) {
   boat.rotation.y = d.rot;
   scene.add(boat);
   addGateLabel(d.name, d.x, d.z, 4.2);
+}
+
+/* #86 绮春园遗址石桥（官网导览图：会心桥、残桥）。桥身沿局部 Z 轴，rot 使其横跨湖岸水际。 */
+const BRIDGE_DEFS = [
+  { name: '会心桥', x: 58, z: 12.6, rot: -2.13, len: 6.5, ds: 0.9 },
+  { name: '残桥',   x: 74, z: 41, rot: -0.1,  len: 7.5, ds: 0.95 }
+];
+for (const br of BRIDGE_DEFS) {
+  const bridge = makeBridge(br.len, br.ds);
+  bridge.position.set(br.x, 0.02, br.z);
+  bridge.rotation.y = br.rot;
+  scene.add(bridge);
+  addGateLabel(br.name, br.x, br.z, 3.4);
 }
 
 /* ---------- #66 草坪草簇（实例化，避让建筑/水面/台基/路径） ---------- */
@@ -1274,6 +1288,7 @@ const gp = createGameplay({
   scene, camera, player, playerState, walk, keys, touch,
   colliders, spotPos, npcs, waterBodies,
   world: { minX: -118, maxX: 118, minZ: -95, maxZ: 95 },
+  totalScenes: SCENES.length,
   getYaw: () => yaw,
   onOpenPanel: (id) => window.YMY.openPanel(window.YMY.byId(id)),
 });

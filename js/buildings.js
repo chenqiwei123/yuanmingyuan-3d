@@ -704,7 +704,7 @@ export function makeGate(scale = 1, roofMat = M.roofG) {
 }
 
 /* 石桥（带栏板） */
-function makeBridge(len, scale = 1) {
+export function makeBridge(len, scale = 1) {
   const g = new THREE.Group();
   box(2.2, 0.3, len, M.stone, 0, 0.15, 0, g);
   [-1, 1].forEach((s) => {
@@ -2147,7 +2147,14 @@ const ID_OVERRIDES = {
   beiyuanshancun: { variant: 'village' },
   xifengxiuse:    { variant: 'mountain' },
   wulingchunse:   { variant: 'mountain' },
-  shizilin:       { variant: 'mountain' }
+  shizilin:       { variant: 'mountain' },
+  // #86a 绮春园西岸/北岸密集景点：缩开间，避免院落屋顶穿插、道路压殿身
+  chunzezhai:      { bays: 3 },
+  shengdongshi:    { bays: 3 },
+  zhuangyanfajie:  { bays: 3 },
+  tianxinshuimian: { bays: 3 },
+  zhanshiyinglv:   { bays: 3 },
+  xianrenchenglu:  { bays: 3 }
 };
 
 export function classifyScene(scene) {
@@ -2186,6 +2193,7 @@ export function classifyScene(scene) {
   if (cat === '正殿') bays = 7;
   else if (/寝宫|堂/.test(cat)) bays = 5;
   else if (/书院|书屋|书斋|馆/.test(cat)) bays = 4;
+  if (override.bays) bays = override.bays; // #86a ID_OVERRIDES 显式开间优先（含仅指定 bays 的密集点）
 
   return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, threeDeep: !!override.threeDeep, islandBase: !!override.islandBase, watersidePavilion: /亭|榭/.test(text) };
 }
