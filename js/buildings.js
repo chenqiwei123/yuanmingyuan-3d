@@ -448,7 +448,7 @@ export function createHall(opts = {}) {
     bays = 5, depth = 5, wallH = 3.6, roofH = 2.2,
     roofMat = M.roofG, wallMat = M.wall, scale = 1,
     roofType = 'hip', columns = true, doubleEave = false, plinth = true,
-    name = null
+    backDoor = false, name = null
   } = opts;
 
   const g = new THREE.Group();
@@ -490,12 +490,22 @@ export function createHall(opts = {}) {
     // 正面两级台阶
     box(3.2, 0.28, 1.1, M.stone, 0, 0.14, d / 2 + 0.9, g);
     box(2.4, 0.28, 0.8, M.stone, 0, 0.42, d / 2 + 0.55, g);
-    // 台明四周石栏杆（正面留台阶口）
+    // 穿堂宫门：背面同样两级台阶
+    if (backDoor) {
+      box(3.2, 0.28, 1.1, M.stone, 0, 0.14, -d / 2 - 0.9, g);
+      box(2.4, 0.28, 0.8, M.stone, 0, 0.42, -d / 2 - 0.55, g);
+    }
+    // 台明四周石栏杆（正面留台阶口；穿堂门背面也留口）
     if (columns) {
       const RW = (w + 1.2) / 2, RD = (d + 1.2) / 2;
       railRun(g, -RW, RD, -1.6, RD, plinthH, M.stone);
       railRun(g, 1.6, RD, RW, RD, plinthH, M.stone);
-      railRun(g, -RW, -RD, RW, -RD, plinthH, M.stone);
+      if (backDoor) {
+        railRun(g, -RW, -RD, -1.6, -RD, plinthH, M.stone);
+        railRun(g, 1.6, -RD, RW, -RD, plinthH, M.stone);
+      } else {
+        railRun(g, -RW, -RD, RW, -RD, plinthH, M.stone);
+      }
       railRun(g, -RW, -RD, -RW, RD, plinthH, M.stone);
       railRun(g, RW, -RD, RW, RD, plinthH, M.stone);
     }
@@ -504,13 +514,17 @@ export function createHall(opts = {}) {
   // 殿身墙
   box(w, wallH, d - 1.2, wallMat, 0, plinthH + wallH / 2, 0, g);
 
-  // 前檐柱列 + 柱础
+  // 前檐柱列 + 柱础（穿堂宫门背面同样一列）
   if (columns) {
     const n = bays + 1;
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + (w / (n - 1)) * i;
       cyl(0.22, 0.24, 0.14, M.stoneDk, x, plinthH + 0.07, d / 2 - 0.5, g, 10); // 柱础
       cyl(0.16, 0.18, colH, M.wood, x, plinthH + colH / 2, d / 2 - 0.5, g);    // 重檐时柱止于腰檐下
+      if (backDoor) {
+        cyl(0.22, 0.24, 0.14, M.stoneDk, x, plinthH + 0.07, -d / 2 + 0.5, g, 10);
+        cyl(0.16, 0.18, colH, M.wood, x, plinthH + colH / 2, -d / 2 + 0.5, g);
+      }
     }
   }
 
@@ -533,6 +547,13 @@ export function createHall(opts = {}) {
     [-1, 1].forEach((v) => box(0.05, ch, 0.05, M.woodDk, cx + v * cw * 0.22, cy, zf, g));   // 竖棂
     box(cw, 0.05, 0.05, M.woodDk, cx, cy, zf, g);                        // 横绦环
   });
+  // 穿堂宫门背面：中央门板 + 中缝/横闩（与正面对称，形成前后贯通的门道）
+  if (backDoor) {
+    const zb = -(d - 1.2) / 2 - 0.02;
+    box(w * 0.24, wallH * 0.66, 0.12, M.woodDk, 0, plinthH + wallH * 0.4, zb, g);
+    box(0.06, doorH, 0.06, M.wood, 0, doorY, zb - 0.06, g);
+    [-1, 1].forEach((s) => box(doorW, 0.06, 0.06, M.wood, 0, doorY + s * doorH * 0.25, zb - 0.06, g));
+  }
   // 檐下分层：四面旋子彩画额枋 + 出挑斗拱带 + 檐口板（薄构件分层，避免实心大盒与匾额穿插）
   box(w + 0.4, 0.22, 0.2, M.caihua, 0, Y0 - 0.17,  d / 2 - 0.5, g);
   box(w + 0.4, 0.22, 0.2, M.caihua, 0, Y0 - 0.17, -d / 2 + 0.5, g);
@@ -673,10 +694,10 @@ function makeCorridor(len, mat = M.woodDk) {
   return shadowify(g);
 }
 
-/* 垂花门 / 宫门 */
-function makeGate(scale = 1) {
+/* 垂花门 / 宫门（roofMat 可传 M.roofY 皇家黄瓦） */
+export function makeGate(scale = 1, roofMat = M.roofG) {
   const g = new THREE.Group();
-  const body = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.5, columns: true });
+  const body = createHall({ bays: 3, depth: 3.6, wallH: 2.4, roofH: 1.5, columns: true, backDoor: true, roofMat });
   g.add(body);
   g.scale.setScalar(scale);
   return shadowify(g);
@@ -718,7 +739,7 @@ function makePagoda(scale = 1) {
 }
 
 /* 牌坊（跨路三间） */
-function makePaifang(scale = 1) {
+export function makePaifang(scale = 1) {
   const g = new THREE.Group();
   [-2.4, 0, 2.4].forEach((x) => cyl(0.18, 0.2, 3.0, M.stone, x, 1.5, 0, g));
   box(5.6, 0.4, 0.4, M.stone, 0, 2.6, 0, g);
@@ -1086,6 +1107,25 @@ export function makeBoat(s = 1) {
     box(0.06, 0.06, 1.8, M.darkWood, 0.7, 0.5, 0.3, g); // 桨
     g.scale.setScalar(s);
     g.userData.solid = true; g.userData.footprint = { w: 1.10 * s, d: 2.60 * s };
+  });
+}
+
+/* 临水码头（木平台 + 木桩 + 系船柱 + 靠岸矮栏），沿局部 Z 轴长 5.2、宽 2.4；纯视觉。
+   调用方按岸线旋转，并在临水端另放 makeBoat。 */
+export function makeDock(s = 1) {
+  return decor((g) => {
+    box(2.4, 0.18, 5.2, M.woodDk, 0, 0.34, 0, g);
+    for (let i = -2; i <= 2; i++) box(2.42, 0.05, 0.07, M.darkWood, 0, 0.45, i * 1.0, g);
+    [[-1.05, -2.3], [1.05, -2.3], [-1.05, 2.3], [1.05, 2.3]].forEach(([x, z]) => {
+      cyl(0.13, 0.16, 1.25, M.darkWood, x, 0.1, z, g, 8);
+    });
+    cyl(0.1, 0.13, 0.75, M.darkWood, 0.85, 0.82, -1.9, g, 8);
+    cyl(0.1, 0.13, 0.75, M.darkWood, -0.85, 0.82, -1.9, g, 8);
+    [-1.05, 1.05].forEach((x) => {
+      box(0.12, 0.55, 0.12, M.wood, x, 0.78, 2.35, g);
+      box(0.1, 0.1, 1.5, M.wood, x, 1.0, 1.65, g);
+    });
+    g.scale.setScalar(s);
   });
 }
 

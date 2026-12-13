@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower } from './buildings.js?v=28';
+import { M, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat } from './buildings.js?v=29';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=5';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=5';
 import { createTouchControls } from './mobile.js?v=1';
@@ -522,31 +522,43 @@ for (let i = 0; i < 26; i++) {
 
 /* ---------- #87 外围皇家围墙 + 墙外林带（遮挡地面边缘、营造园林延伸感；纯视觉无碰撞，位于 world 边界外） ---------- */
 const WALL_X = 120, WALL_Z = 97, WALL_H = 2.8, WALL_SEG = 24, WALL_CORNER = 5;
+/* 沿轴铺院墙：axis='x' 时墙沿 X、fixed=z；axis='z' 时墙沿 Z、fixed=x。
+   gates=[{at,half}] 在墙轴上开洞（门洞宽 2*half），墙段在门洞两侧整齐收头。纯视觉无碰撞。 */
+function runWall(axis, fixed, range, gates = []) {
+  const [a, b] = range;
+  const holes = gates.map((g) => [Math.max(a, g.at - g.half), Math.min(b, g.at + g.half)])
+    .filter((h) => h[1] > h[0] + 0.01).sort((p, q) => p[0] - q[0]);
+  const spans = [];
+  let cur = a;
+  for (const [h0, h1] of holes) {
+    if (h0 > cur + 0.01) spans.push([cur, h0]);
+    cur = Math.max(cur, h1);
+  }
+  if (cur < b - 0.01) spans.push([cur, b]);
+  for (const [s0, s1] of spans) {
+    const total = s1 - s0;
+    const n = Math.max(1, Math.round(total / WALL_SEG));
+    const seg = total / n;
+    for (let i = 0; i < n; i++) {
+      const c = s0 + seg * (i + 0.5);
+      const w = makeWall(seg, WALL_H);
+      if (axis === 'x') { w.position.set(c, 0, fixed); w.rotation.y = 0; }
+      else { w.position.set(fixed, 0, c); w.rotation.y = Math.PI / 2; }
+      scene.add(w);
+    }
+  }
+}
 (function addBoundaryWall() {
-  const place = (len, x, z, rotY) => {
-    const w = makeWall(len, WALL_H);
-    w.position.set(x, 0, z);
-    w.rotation.y = rotY;
-    scene.add(w);
-  };
-  // 沿 X 的南北墙：两端在角楼墩台边（半宽 WALL_CORNER/2）收头，避免瓦顶在角点交叉
-  const hx = WALL_X - WALL_CORNER / 2;
-  const nx = Math.round((hx * 2) / WALL_SEG);
-  const segX = (hx * 2) / nx;
-  for (let i = 0; i < nx; i++) {
-    const x = -hx + segX * (i + 0.5);
-    place(segX, x, -WALL_Z, 0);
-    place(segX, x,  WALL_Z, 0);
-  }
-  // 沿 Z 的东西墙：同样在角楼边收头
-  const hz = WALL_Z - WALL_CORNER / 2;
-  const nz = Math.round((hz * 2) / WALL_SEG);
-  const segZ = (hz * 2) / nz;
-  for (let i = 0; i < nz; i++) {
-    const z = -hz + segZ * (i + 0.5);
-    place(segZ, -WALL_X, z, Math.PI / 2);
-    place(segZ,  WALL_X, z, Math.PI / 2);
-  }
+  const hx = WALL_X - WALL_CORNER / 2; // 117.5
+  const hz = WALL_Z - WALL_CORNER / 2; // 94.5
+  // 南墙（z=+97，沿 X）：大宫门 x=-66（正大光明正南，官网标注“未开放”）
+  runWall('x',  WALL_Z, [-hx, hx], [{ at: -66, half: 5.4 }]);
+  // 北墙（z=-97）：无门
+  runWall('x', -WALL_Z, [-hx, hx], []);
+  // 西墙（x=-120，沿 Z）：藻园门 z=86（西南角）
+  runWall('z', -WALL_X, [-hz, hz], [{ at: 86, half: 4.8 }]);
+  // 东墙（x=+120，沿 Z）：东门 z=-72（方河/线法山东）、东侧门 z=-40（狮子林东）
+  runWall('z',  WALL_X, [-hz, hz], [{ at: -72, half: 4.8 }, { at: -40, half: 4.8 }]);
   // 四角角楼（更楼）盖住两段墙的转角交接
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const t = makeCornerTower(WALL_CORNER, WALL_H);
@@ -571,6 +583,64 @@ const WALL_X = 120, WALL_Z = 97, WALL_H = 2.8, WALL_SEG = 24, WALL_CORNER = 5;
     placed++;
   }
 })();
+
+/* ---------- #87b 宫门 / 三园分界 / 码头（依官网《圆明园导览图》定位；纯视觉，不进碰撞） ---------- */
+function addGateLabel(name, x, z, y = 8.8) {
+  const lb = makeLabelSprite(name);
+  lb.position.set(x, y, z);
+  scene.add(lb);
+  labels.push(lb);
+  labelMeta.push({ sprite: lb, X: x, Z: z });
+}
+// 六座宫门：外郭四门（大宫门/藻园门/东门/东侧门）+ 园内两门（长春园宫门/绮春园宫门）
+const GATE_DEFS = [
+  { name: '圆明园大宫门', x: -66, z: 97,  rot: 0,              s: 1.55 },
+  { name: '藻园门',       x: -120, z: 86,  rot: -Math.PI / 2,  s: 1.25 },
+  { name: '东门',         x: 120,  z: -72, rot: Math.PI / 2,   s: 1.25 },
+  { name: '东侧门',       x: 120,  z: -40, rot: Math.PI / 2,   s: 1.15 },
+  { name: '长春园宫门',   x: 92,   z: -8,  rot: 0,             s: 1.35 },
+  { name: '绮春园宫门',   x: 99,   z: 78,  rot: 0,             s: 1.35 }
+];
+for (const g of GATE_DEFS) {
+  const gate = makeGate(g.s, M.roofY);
+  gate.position.set(g.x, 0, g.z);
+  gate.rotation.y = g.rot;
+  scene.add(gate);
+  addGateLabel(g.name, g.x, g.z);
+}
+// 三园分界墙：A 长春园(北)↔绮春园(南) 东西向 z=-8（长春园宫门在 x=92）；
+// B 圆明园本园(西)↔绮春园(东) 南北向 x=43，与 A 在“三园交界”交汇
+runWall('x', -8, [44, 120], [{ at: 92, half: 5.4 }]);
+runWall('z', 43, [-8, 97], []);
+// 三园交界牌坊（A/B 交汇枢纽，对应官网“三园交界”节点）
+const jiaojie = makePaifang(1.7);
+jiaojie.position.set(43, 0, -8);
+scene.add(jiaojie);
+addGateLabel('三园交界', 43, -8, 8.8);
+
+// 临水码头（木栈桥 + 游船），贴主要湖岸，呼应官网观光船线路与码头图标。
+// 码头局部 -z 为临水端；rot 使临水端朝向水面（西岸 -π/2、南岸 0、东岸 +π/2）。
+const DOCK_DEFS = [
+  { name: '福海码头',   x: -22.4, z: -18,   rot: -Math.PI / 2, ds: 1.2 },
+  { name: '后湖码头',   x: -80.4, z: -22,   rot: -Math.PI / 2, ds: 1.2 },
+  { name: '长春园码头', x: 63,    z: -22.5, rot: 0,            ds: 1.2 },
+  { name: '绮春码头',   x: 94.8,  z: 30,    rot: Math.PI / 2,  ds: 1.2 }
+];
+for (const d of DOCK_DEFS) {
+  const dock = makeDock(d.ds);
+  dock.position.set(d.x, 0, d.z);
+  dock.rotation.y = d.rot;
+  scene.add(dock);
+  const boat = makeBoat(1.05);
+  // 码头临水端（局部 -z）半长 2.6*ds，船停在端外约 1.7m
+  const off = 2.6 * d.ds + 1.7;
+  const bx = d.x - off * Math.sin(d.rot);
+  const bz = d.z - off * Math.cos(d.rot);
+  boat.position.set(bx, 0.05, bz);
+  boat.rotation.y = d.rot;
+  scene.add(boat);
+  addGateLabel(d.name, d.x, d.z, 4.2);
+}
 
 /* ---------- #66 草坪草簇（实例化，避让建筑/水面/台基/路径） ---------- */
 /* 出生点（初始相机 (0,64,92) 前方约 3m ≈ (0,89)，面朝 -z）前方扇形预置簇生草丛斑块，
