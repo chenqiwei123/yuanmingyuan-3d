@@ -9,30 +9,66 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/* ---------------- 草地纹理 ---------------- */
+/* ---------------- 草地纹理（#90 短密高尔夫草坪：鲜亮翠绿 + 割草条纹 + 细密短笔触） ---------------- */
 export function makeGrassTexture() {
+  const S = 1024; // #90 三轮：纹理 256→1024，近景短草绒面清晰不糊（tile 仍约 7.9m）
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = S;
   const x = c.getContext('2d');
-  x.fillStyle = '#6f8a52';
-  x.fillRect(0, 0, 256, 256);
-  // 大尺度明暗斑块（模拟草地疏密/湿度变化）
+  // 基底：修剪整齐的草坪翠绿（参考高尔夫球道/果岭，鲜亮而不荧光）
+  x.fillStyle = '#5f8f3c';
+  x.fillRect(0, 0, S, S);
+
+  // ① 割草条纹（mowing stripes）：8 条等宽竖带、偶数交替，tile 边界无缝；
+  //    低对比明暗模拟割草机往复使草叶倒伏方向不同而产生的深浅条带（高尔夫球场标志性质感）。
+  const STRIPES = 8, sw = S / STRIPES;
+  for (let i = 0; i < STRIPES; i++) {
+    x.fillStyle = i % 2 === 0 ? 'rgba(255,255,235,0.06)' : 'rgba(18,54,14,0.08)';
+    x.fillRect(i * sw, 0, sw, S);
+  }
+  // 条纹边界柔化过渡，避免硬边
+  for (let i = 0; i <= STRIPES; i++) {
+    const bx = i * sw;
+    const g = x.createLinearGradient(bx - 28, 0, bx + 28, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, i % 2 === 0 ? 'rgba(255,255,235,0.05)' : 'rgba(18,54,14,0.06)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g;
+    x.fillRect(bx - 28, 0, 56, S);
+  }
+
+  // ② 大尺度柔和明暗（轻微湿度/疏密，压低对比，避免旧版脏斑块感）
   for (let i = 0; i < 46; i++) {
-    const px = Math.random() * 256, py = Math.random() * 256, r = 18 + Math.random() * 52;
+    const px = Math.random() * S, py = Math.random() * S, r = 60 + Math.random() * 170;
     const g = x.createRadialGradient(px, py, 0, px, py, r);
     const dark = Math.random() < 0.5;
-    g.addColorStop(0, dark ? 'rgba(52,74,36,0.20)' : 'rgba(150,180,104,0.16)');
+    g.addColorStop(0, dark ? 'rgba(40,74,28,0.09)' : 'rgba(160,198,110,0.09)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = g;
     x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
   }
-  // 草叶笔触（细碎、方向略随机，边缘 wrap 保证平铺接缝不明显）
-  const greens = ['#5a7a3e', '#7fa05a', '#8aa860', '#6b8a48', '#76964f', '#93a85f', '#a89a5e'];
-  for (let i = 0; i < 9000; i++) {
+
+  // ③ 细密短草叶笔触（1024 画布上 1.5–5px ≈ 地面 1–4cm，密而短，近看呈绒面而非长草）
+  const greens = ['#4f7d31', '#6ba044', '#79ad4e', '#5d8c38', '#74a64a', '#86b356', '#568534', '#6f9c40'];
+  x.lineCap = 'round';
+  for (let i = 0; i < 72000; i++) {
     x.strokeStyle = greens[(Math.random() * greens.length) | 0];
-    x.globalAlpha = 0.22 + Math.random() * 0.5;
-    const px = Math.random() * 256, py = Math.random() * 256;
-    const len = 2 + Math.random() * 4, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+    x.globalAlpha = 0.12 + Math.random() * 0.34;
+    x.lineWidth = 0.8 + Math.random() * 1.1;
+    const px = Math.random() * S, py = Math.random() * S;
+    const len = 1.5 + Math.random() * 3.6, a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+    x.beginPath();
+    x.moveTo(px, py);
+    x.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
+    x.stroke();
+  }
+  // ④ 极细亮草尖（绒面高光，模拟逆光下的短草尖，让近景有细密绒感）
+  for (let i = 0; i < 16000; i++) {
+    x.strokeStyle = Math.random() < 0.5 ? '#9ccb6a' : '#b6dd84';
+    x.globalAlpha = 0.10 + Math.random() * 0.22;
+    x.lineWidth = 0.7;
+    const px = Math.random() * S, py = Math.random() * S;
+    const len = 1 + Math.random() * 2.2, a = -Math.PI / 2 + (Math.random() - 0.5) * 1.0;
     x.beginPath();
     x.moveTo(px, py);
     x.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
@@ -42,7 +78,7 @@ export function makeGrassTexture() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 16; // 提高各向异性，近景短草与远景条纹都更清晰
   return t;
 }
 
@@ -85,40 +121,50 @@ export function makeWaterTexture() {
   return t;
 }
 
-/* ---------------- 荷叶径向叶脉纹理（圆心对齐 CircleGeometry UV 中心） ---------------- */
+/* ---------------- 荷叶纹理（#92 真实荷叶：翠绿径向渐变 + 蜡质高光 + 放射叶脉） ---------------- */
 function makeLotusLeafTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const x = c.getContext('2d');
-  const g = x.createRadialGradient(128, 128, 8, 128, 128, 128);
-  g.addColorStop(0, '#f4f8ec'); g.addColorStop(0.72, '#e9f1dc'); g.addColorStop(1, '#dce8cc');
+  // 基底：中心浅黄绿 → 边缘深翠绿（盾状叶，叶柄处略浅）
+  const g = x.createRadialGradient(128, 128, 10, 128, 128, 128);
+  g.addColorStop(0, '#82b45c'); g.addColorStop(0.55, '#5d9a45');
+  g.addColorStop(0.9, '#487f36'); g.addColorStop(1, '#3a6b2c');
   x.fillStyle = g; x.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
-    x.strokeStyle = 'rgba(72,112,52,0.32)'; x.lineWidth = 1.6;
+  // 蜡质高光：左上柔和亮斑（荷叶蜡质反光）
+  const hl = x.createRadialGradient(94, 86, 4, 94, 86, 96);
+  hl.addColorStop(0, 'rgba(236,255,222,0.30)'); hl.addColorStop(1, 'rgba(236,255,222,0)');
+  x.fillStyle = hl; x.fillRect(0, 0, 256, 256);
+  // 放射状主叶脉（22 条）+ 侧脉
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    x.strokeStyle = 'rgba(222,242,192,0.42)'; x.lineWidth = 1.8;
     x.beginPath(); x.moveTo(128, 128);
     x.lineTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124); x.stroke();
-    for (let r = 42; r < 118; r += 26) {
+    for (let r = 40; r < 118; r += 24) {
       const px = 128 + Math.cos(a) * r, py = 128 + Math.sin(a) * r;
-      x.strokeStyle = 'rgba(72,112,52,0.16)'; x.lineWidth = 1;
+      x.strokeStyle = 'rgba(212,236,182,0.22)'; x.lineWidth = 1;
       x.beginPath(); x.moveTo(px, py);
-      x.lineTo(px + Math.cos(a + 0.5) * 14, py + Math.sin(a + 0.5) * 14);
+      x.lineTo(px + Math.cos(a + 0.5) * 13, py + Math.sin(a + 0.5) * 13);
       x.moveTo(px, py);
-      x.lineTo(px + Math.cos(a - 0.5) * 14, py + Math.sin(a - 0.5) * 14);
+      x.lineTo(px + Math.cos(a - 0.5) * 13, py + Math.sin(a - 0.5) * 13);
       x.stroke();
     }
   }
-  x.fillStyle = 'rgba(92,132,62,0.5)';
-  x.beginPath(); x.arc(128, 128, 6, 0, 6.283); x.fill();
+  // 中心叶柄点 + 边缘深绿细边
+  x.fillStyle = 'rgba(58,98,38,0.6)';
+  x.beginPath(); x.arc(128, 128, 5, 0, 6.283); x.fill();
+  x.strokeStyle = 'rgba(38,68,26,0.5)'; x.lineWidth = 3;
+  x.beginPath(); x.arc(128, 128, 125, 0, 6.283); x.stroke();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 const LOTUS_LEAF_TEX = makeLotusLeafTexture();
 
-/* ---------------- 草叶簇几何（3 片交叉草叶，顶点色） ---------------- */
+/* ---------------- 草叶簇几何（#90 短密草坪：8 片细短叶，顶点色） ---------------- */
 function paintVertexColor(geo, color) {
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
@@ -128,14 +174,16 @@ function paintVertexColor(geo, color) {
 }
 function makeTuftGeometry() {
   const pos = [], col = [], idx = [];
-  // 灰度渐变系数（与 instanceColor 相乘）：草根略暗、草尖亮，避免深顶点色 × 实例色后整体发黑
-  const base = new THREE.Color(0.6, 0.65, 0.54), mid = new THREE.Color(0.82, 0.86, 0.72), tip = new THREE.Color(1, 1, 0.92);
-  const blades = 5;
+  // 短草顶点色：草根略暗、草尖亮（整体偏翠绿，避免深顶点色 × 实例色后发黑）
+  // #90 二轮精修：高尔夫果岭式极短密绒面——叶更细更短、每簇 12 片，顶点色压暗以与地面绒面融合
+  const base = new THREE.Color(0.46, 0.58, 0.32), mid = new THREE.Color(0.62, 0.74, 0.46), tip = new THREE.Color(0.80, 0.90, 0.64);
+  const blades = 12; // 每簇 12 片细叶，短而密，近看呈绒面
   for (let b = 0; b < blades; b++) {
     const ang = (b / blades) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
     const ca = Math.cos(ang), sa = Math.sin(ang);
-    const w = 0.085, h = 0.3 + Math.random() * 0.16;
-    const bend = (Math.random() - 0.5) * 0.14; // 叶尖自然弯曲
+    const w = 0.010 + Math.random() * 0.008;   // 细叶宽 1.0–1.8cm
+    const h = 0.032 + Math.random() * 0.032;   // 叶高 3.2–6.4cm（高尔夫果岭短草）
+    const bend = (Math.random() - 0.5) * 0.02; // 短草较直，仅叶尖微弯
     const local = [
       [-w / 2, 0, 0], [w / 2, 0, 0],
       [bend * 0.3 - w * 0.22, h * 0.55, 0], [bend, h, 0], [bend * 0.3 + w * 0.22, h * 0.55, 0]
@@ -173,15 +221,16 @@ export function createGrassField({
   const addTuft = (x, z) => {
     if (canPlace && !canPlace(x, z)) return false;
     const rotY = Math.random() * Math.PI * 2;
-    const s = 0.72 + Math.random() * 0.55; // 草簇整体放大（叶高约 0.4–0.65m），第三人称远景下穿越更明显
+    // #90 二轮：几何仅 3.2–6.4cm，缩放收敛到 0.70–1.02，最终叶高约 2–7cm（果岭绒面）
+    const s = 0.70 + Math.random() * 0.32;
     items.push({
       x, z, rotY,
-      sx: s * (0.85 + Math.random() * 0.3),
-      sy: s * (0.9 + Math.random() * 0.35),
-      sz: s * (0.85 + Math.random() * 0.3),
-      hue: 0.24 + Math.random() * 0.08,
-      sat: 0.45 + Math.random() * 0.18,
-      lit: 0.42 + Math.random() * 0.16
+      sx: s * (0.9 + Math.random() * 0.22),
+      sy: s * (0.90 + Math.random() * 0.20),
+      sz: s * (0.9 + Math.random() * 0.22),
+      hue: 0.26 + Math.random() * 0.07,   // 翠绿（色相 0.26–0.33）
+      sat: 0.52 + Math.random() * 0.14,
+      lit: 0.30 + Math.random() * 0.10    // 略压暗，与地面割草纹理融合，避免一根根亮苗
     });
     return true;
   };
@@ -238,7 +287,7 @@ export function createGrassField({
   group.name = 'grassField';
   // 共享草叶几何：把包围球设为单个 cell 的局部球（chunk mesh 定位到 cell 中心、实例用局部坐标），
   // Three r160 的视锥剔除用 geometry.boundingSphere，故按 cell 尺寸保守设置，保证不被错误剔除。
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.35, 0), CELL * 0.78);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.05, 0), CELL * 0.78);
   const bucketMap = new Map();
   for (const it of items) {
     const cx = Math.floor(it.x / CELL), cz = Math.floor(it.z / CELL);
@@ -282,7 +331,7 @@ export function createGrassField({
 
   // —— 玩家穿越交互：附近草簇倒伏/拨开，离开后阻尼回弹（分块局部更新）——
   const R = 4.6;                 // 影响半径（米）：第三人称远景下扩大响应范围，保证玩家周围一圈草被拨开
-  const MAX_ANGLE = 1.05;        // 最大倒伏角（弧度，约 60°，穿越时明显拨开）
+  const MAX_ANGLE = 0.85;        // #90 短草最大倒伏角（弧度，约 49°）：短草压弯更克制，仍保留穿越拨开感
   const axis = new THREE.Vector3();
   const qBase = new THREE.Quaternion();
   const qBend = new THREE.Quaternion();
@@ -302,7 +351,7 @@ export function createGrassField({
       if (dist < R) {
         const near = 1 - dist / R;
         // 行进方向倒伏 + 向两侧/前方拨开；静止站在草中时身体半径内轻微压弯
-        const staticK = dist < 0.75 ? 0.42 : 0;
+        const staticK = dist < 0.75 ? 0.32 : 0;
         target = Math.max(near * moveK * 0.95, staticK);
       }
       const prev = t.bend;
@@ -373,35 +422,170 @@ export function createGrassField({
 }
 
 /* ---------------- 荷塘构件几何 ---------------- */
-// 荷叶：带楔形缺口的圆片（浮于水面）
+// 荷叶：带楔形缺口的盾状圆片，叶缘波浪、叶面微起伏（浮于水面）
 function makeLotusLeafGeometry() {
-  const g = new THREE.CircleGeometry(0.5, 22, 0.35, Math.PI * 2 - 0.7);
+  const g = new THREE.CircleGeometry(0.5, 40, 0.35, Math.PI * 2 - 0.7);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i), py = pos.getY(i);
+    const r = Math.hypot(px, py);
+    const a = Math.atan2(py, px);
+    const edge = THREE.MathUtils.smoothstep(r, 0.26, 0.5); // 越靠叶缘起伏越大
+    const rr = r + Math.sin(a * 9 + 0.6) * 0.022 * edge;   // 叶缘径向波浪
+    pos.setX(i, Math.cos(a) * rr);
+    pos.setY(i, Math.sin(a) * rr);
+    pos.setZ(i, Math.sin(a * 7) * 0.03 * edge + Math.sin(r * 15) * 0.012 * edge); // 叶面起伏
+  }
+  g.computeVertexNormals();
   g.rotateX(-Math.PI / 2);
   return g;
 }
-// 荷花花瓣：两层花瓣合并，以植株底部为原点
+
+// 单片花瓣：基部原点、沿 +Y 生长的长卵形勺状瓣，顶点色 根白→中粉→尖深粉
+function makePetalBlade(length, width, cup) {
+  const NV = 9, NU = 6; // #92 二轮：加密网格，花瓣曲面更圆润（旧版 7×4 偏硬、呈星形）
+  const pos = [], col = [], idx = [];
+  const cBase = new THREE.Color(0xfdf2f7), cMid = new THREE.Color(0xf3a6c2), cTip = new THREE.Color(0xe25f8c);
+  const tmp = new THREE.Color();
+  for (let iv = 0; iv <= NV; iv++) {
+    const v = iv / NV;
+    // 饱满钝尖：中前段宽、近尖才快速收拢，避免柳叶状锐尖
+    const halfW = width * Math.pow(Math.sin(Math.PI * Math.pow(Math.min(v, 1), 0.92)), 0.5);
+    for (let iu = 0; iu <= NU; iu++) {
+      const u = (iu / NU) * 2 - 1;
+      const x = u * halfW;
+      const y = v * length;
+      const z = cup * v * v * length - Math.abs(u) * cup * 0.55 * halfW; // 尖端外弯 + 两侧内卷成勺
+      pos.push(x, y, z);
+      if (v < 0.5) tmp.copy(cBase).lerp(cMid, v / 0.5);
+      else tmp.copy(cMid).lerp(cTip, (v - 0.5) / 0.5);
+      col.push(tmp.r, tmp.g, tmp.b);
+    }
+  }
+  const row = NU + 1;
+  for (let iv = 0; iv < NV; iv++) {
+    for (let iu = 0; iu < NU; iu++) {
+      const a = iv * row + iu, b = a + 1, c = a + row, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// 荷花：三层花瓣（外展/中斜/内抱）+ 中心黄色雄蕊环，合并为一个几何、顶点色
 function makeLotusPetalGeometry() {
   const geos = [];
   const layers = [
-    { n: 9, r: 0.17, h: 0.24, tilt: 0.95, y: 0.40 },
-    { n: 7, r: 0.11, h: 0.19, tilt: 0.5, y: 0.46 }
+    { n: 11, len: 0.30, wid: 0.128, tilt: 1.02, y: 0.33, cup: 0.62 },
+    { n: 9,  len: 0.245, wid: 0.108, tilt: 0.62, y: 0.40, cup: 0.56 },
+    { n: 7,  len: 0.185, wid: 0.088, tilt: 0.26, y: 0.46, cup: 0.48 }
   ];
   layers.forEach((L) => {
     for (let i = 0; i < L.n; i++) {
-      const a = (i / L.n) * Math.PI * 2;
-      const p = new THREE.SphereGeometry(0.075, 8, 6);
-      p.scale(0.72, 1.55, 0.34);
-      p.translate(0, L.h * 0.5, 0);
+      const a = (i / L.n) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+      const p = makePetalBlade(L.len * (0.92 + Math.random() * 0.16), L.wid, L.cup);
+      // 顺序关键：先绕花瓣基部倾斜，再抬到花托高度，最后绕竖直轴分布方位；
+      // 若先 translate 再 rotateX，会绕水面原点旋转，导致花瓣基部外飘、与莲蓬错位
       p.rotateX(L.tilt);
       p.translate(0, L.y, 0);
       p.rotateY(a);
       geos.push(p);
     }
   });
+  // 雄蕊环：14 根黄色花丝 + 顶端花药，围绕花心
+  const stamenC = new THREE.Color(0xf2c94c), antherC = new THREE.Color(0xe0a52e);
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const r = 0.052 + Math.random() * 0.012;
+    const sx = Math.cos(a) * r, sz = Math.sin(a) * r;
+    const fil = new THREE.CylinderGeometry(0.004, 0.005, 0.07, 5);
+    fil.translate(sx, 0.50, sz);
+    paintVertexColor(fil, stamenC);
+    geos.push(fil);
+    const an = new THREE.SphereGeometry(0.012, 6, 5);
+    an.translate(sx, 0.535, sz);
+    paintVertexColor(an, antherC);
+    geos.push(an);
+  }
+  // 花瓣（makePetalBlade）无 uv，而花丝/花药（Cylinder/Sphere）带 uv；
+  // mergeGeometries 要求所有几何属性集合一致，统一删除 uv（本几何用顶点色，不需要 uv）
+  geos.forEach((g) => { if (g.attributes.uv) g.deleteAttribute('uv'); });
   const m = mergeGeometries(geos, false);
   geos.forEach((g) => g.dispose());
   return m;
 }
+
+// 花苞：纺锤形（下部绿萼、上部粉瓣）+ 5 片包裹基部的绿色萼片，顶点色
+function makeBudGeometry() {
+  const geos = [];
+  const g = new THREE.SphereGeometry(0.085, 14, 12);
+  g.scale(0.78, 1.75, 0.78);
+  const pos = g.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const green = new THREE.Color(0x5d8a3c), pink = new THREE.Color(0xf08ab0), tip = new THREE.Color(0xe25f8c);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const v = THREE.MathUtils.clamp((y + 0.15) / 0.30, 0, 1);
+    if (v < 0.45) tmp.copy(green).lerp(pink, v / 0.45);
+    else tmp.copy(pink).lerp(tip, (v - 0.45) / 0.55);
+    col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.translate(0, 0.5, 0);
+  geos.push(g);
+  // 5 片绿色萼片：扁锥从花苞基部向上包裹、顶端微外张
+  const sepalC = new THREE.Color(0x557f33);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const s = new THREE.ConeGeometry(0.024, 0.17, 5);
+    s.scale(1, 1, 0.35);
+    s.translate(0, 0.085, 0);
+    s.rotateX(0.32);
+    s.rotateY(a);
+    s.translate(Math.sin(a) * 0.045, 0.33, Math.cos(a) * 0.045);
+    paintVertexColor(s, sepalC);
+    geos.push(s);
+  }
+  geos.forEach((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); });
+  const m = mergeGeometries(geos, false);
+  geos.forEach((x) => x.dispose());
+  return m;
+}
+
+// 莲蓬顶面纹理：浅绿底 + 放射状莲子孔（中心 1 + 两圈 6/12）
+function makePodTopTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, '#c4da80'); g.addColorStop(0.7, '#9cc05e'); g.addColorStop(1, '#7ca446');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const holes = [[64, 64, 6]];
+  for (let ring = 1; ring <= 2; ring++) {
+    const n = ring === 1 ? 6 : 12, rr = ring === 1 ? 22 : 42;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ring * 0.3;
+      holes.push([64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr, ring === 1 ? 5 : 4.4]);
+    }
+  }
+  holes.forEach(([hx, hy, hr]) => {
+    x.fillStyle = '#e8d98a'; x.beginPath(); x.arc(hx, hy, hr + 1.4, 0, 6.283); x.fill();
+    x.fillStyle = '#5e7d33'; x.beginPath(); x.arc(hx, hy, hr, 0, 6.283); x.fill();
+    x.fillStyle = 'rgba(40,60,20,0.55)'; x.beginPath(); x.arc(hx - 1, hy - 1, hr * 0.45, 0, 6.283); x.fill();
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+const POD_TOP_TEX = makePodTopTexture();
 // 芦苇丛：多根直立茎 + 顶部穗，顶点色
 function makeReedGeometry() {
   const geos = [];
@@ -485,17 +669,19 @@ export function createAquaticPlants(waterBodies, {
     return { x: wb.x + Math.cos(a) * rr * wb.sx, z: wb.z + Math.sin(a) * rr * wb.sz };
   };
 
-  /* —— 荷叶（浮水，水面中内区） —— */
+  /* —— 荷叶（浮水，水面中内区；#92 蜡质绿叶 + 波浪边 + 清晰叶脉） —— */
   const leafGeo = makeLotusLeafGeometry();
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x5c9a4e, roughness: 0.72, side: THREE.DoubleSide, map: LOTUS_LEAF_TEX });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, side: THREE.DoubleSide, map: LOTUS_LEAF_TEX });
   const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, waterBodies.length * leaf);
   fillInstances(leafMesh, waterBodies.length * leaf, () => {
     const wb = waterBodies[(Math.random() * waterBodies.length) | 0];
     const p = point(wb, wb.r * 0.18, wb.r * 0.92);
     if (!valid(p.x, p.z, 0.2)) return null;
-    return { x: p.x, y: 0.06, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.6 + Math.random() * 0.9, color: new THREE.Color().setHSL(0.29 + Math.random() * 0.05, 0.42, 0.32 + Math.random() * 0.12).getHex() };
+    // 实例色仅做轻微明暗差异（纹理本身已含翠绿渐变），避免相乘发灰
+    return { x: p.x, y: 0.06, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.7 + Math.random() * 0.85, color: new THREE.Color().setHSL(0.29 + Math.random() * 0.04, 0.3, 0.86 + Math.random() * 0.12).getHex() };
   });
   leafMesh.receiveShadow = true;
+  leafMesh.userData.kind = 'lotusLeaf'; // #92 验收标记
   group.add(leafMesh);
 
   /* —— 浮萍（极小圆片，密集浮于水面） —— */
@@ -511,34 +697,65 @@ export function createAquaticPlants(waterBodies, {
   });
   group.add(duckMesh);
 
-  /* —— 荷花（花瓣 / 莲蓬 / 花梗 三实例共享矩阵） —— */
+  /* —— 荷花（三层花瓣+雄蕊 / 碗状莲蓬+莲子孔顶面 / 花梗，共享矩阵）；另加纺锤花苞 —— */
   const flowerTotal = waterBodies.length * lotus;
   const petalGeo = makeLotusPetalGeometry();
-  const petalMat = new THREE.MeshStandardMaterial({ color: 0xe88aa8, roughness: 0.55, side: THREE.DoubleSide });
+  const petalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide });
   const petalMesh = new THREE.InstancedMesh(petalGeo, petalMat, flowerTotal);
-  const podGeo = new THREE.CylinderGeometry(0.07, 0.05, 0.09, 10);
+  // 莲蓬主体：上宽下窄的碗状绿托
+  const podGeo = new THREE.CylinderGeometry(0.085, 0.05, 0.1, 14);
   podGeo.translate(0, 0.5, 0);
-  const podMat = new THREE.MeshStandardMaterial({ color: 0x9aa84a, roughness: 0.7 });
+  const podMat = new THREE.MeshStandardMaterial({ color: 0x8fae4e, roughness: 0.68 });
   const podMesh = new THREE.InstancedMesh(podGeo, podMat, flowerTotal);
-  const stemGeo = new THREE.CylinderGeometry(0.016, 0.024, 0.5, 6);
-  stemGeo.translate(0, 0.25, 0);
+  // 莲蓬顶面：带放射状莲子孔的圆盘
+  const podTopGeo = new THREE.CircleGeometry(0.085, 20);
+  podTopGeo.rotateX(-Math.PI / 2);
+  podTopGeo.translate(0, 0.553, 0);
+  const podTopMat = new THREE.MeshStandardMaterial({ map: POD_TOP_TEX, roughness: 0.62, side: THREE.DoubleSide });
+  const podTopMesh = new THREE.InstancedMesh(podTopGeo, podTopMat, flowerTotal);
+  // 花梗
+  const stemGeo = new THREE.CylinderGeometry(0.018, 0.026, 0.52, 6);
+  stemGeo.translate(0, 0.26, 0);
   const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7a3a, roughness: 0.8 });
   const stemMesh = new THREE.InstancedMesh(stemGeo, stemMat, flowerTotal);
   const flowerPlace = () => {
     const wb = waterBodies[(Math.random() * waterBodies.length) | 0];
     const p = point(wb, wb.r * 0.5, wb.r * 0.9);
     if (!valid(p.x, p.z, 0.3)) return null;
-    return { x: p.x, y: 0.02, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.8 + Math.random() * 0.5, color: new THREE.Color().setHSL(0.93 + Math.random() * 0.04, 0.55, 0.66 + Math.random() * 0.1).getHex() };
+    // 顶点色已含根白→尖粉渐变；实例色仅做极轻微的粉白差异
+    return { x: p.x, y: 0.02, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.85 + Math.random() * 0.5, color: new THREE.Color().setHSL(0.95 + Math.random() * 0.03, 0.22, 0.93 + Math.random() * 0.06).getHex() };
   };
   fillInstances(petalMesh, flowerTotal, flowerPlace);
-  // 莲蓬/花梗复用同一批矩阵：直接复制 petalMesh 的矩阵与数量
-  podMesh.count = petalMesh.count; stemMesh.count = petalMesh.count;
-  podMesh.instanceMatrix.array.set(petalMesh.instanceMatrix.array);
-  stemMesh.instanceMatrix.array.set(petalMesh.instanceMatrix.array);
-  podMesh.instanceMatrix.needsUpdate = true;
-  stemMesh.instanceMatrix.needsUpdate = true;
+  // 莲蓬主体/莲蓬顶面/花梗复用同一批矩阵：直接复制 petalMesh 的矩阵与数量
+  [podMesh, podTopMesh, stemMesh].forEach((m) => {
+    m.count = petalMesh.count;
+    m.instanceMatrix.array.set(petalMesh.instanceMatrix.array);
+    m.instanceMatrix.needsUpdate = true;
+  });
   petalMesh.receiveShadow = true;
-  group.add(stemMesh, podMesh, petalMesh);
+  petalMesh.userData.kind = 'lotusFlower'; // #92 验收标记
+  podTopMesh.userData.kind = 'lotusPod';
+  group.add(stemMesh, podMesh, podTopMesh, petalMesh);
+
+  /* —— 花苞（纺锤形，独立散布，配细梗） —— */
+  const budTotal = Math.floor(flowerTotal * 0.55);
+  const budGeo = makeBudGeometry();
+  const budMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide });
+  const budMesh = new THREE.InstancedMesh(budGeo, budMat, budTotal);
+  const budStemGeo = new THREE.CylinderGeometry(0.014, 0.02, 0.44, 6);
+  budStemGeo.translate(0, 0.22, 0);
+  const budStemMesh = new THREE.InstancedMesh(budStemGeo, stemMat, budTotal);
+  fillInstances(budMesh, budTotal, () => {
+    const wb = waterBodies[(Math.random() * waterBodies.length) | 0];
+    const p = point(wb, wb.r * 0.42, wb.r * 0.88);
+    if (!valid(p.x, p.z, 0.3)) return null;
+    return { x: p.x, y: 0.02, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.8 + Math.random() * 0.45 };
+  });
+  budStemMesh.count = budMesh.count;
+  budStemMesh.instanceMatrix.array.set(budMesh.instanceMatrix.array);
+  budStemMesh.instanceMatrix.needsUpdate = true;
+  budMesh.userData.kind = 'lotusBud'; // #92 验收标记
+  group.add(budStemMesh, budMesh);
 
   /* —— 芦苇（岸线浅水） —— */
   const reedGeo = makeReedGeometry();
