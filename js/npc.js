@@ -7,7 +7,7 @@
  *  所有部件共享材质、控制 mesh 数量，依赖视锥剔除控制每帧 draw call。
  * ========================================================================== */
 import * as THREE from 'three';
-import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=26';
+import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=32'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
 
 const ROBE = {
   official: M.robeOfficial,
@@ -699,18 +699,47 @@ export function animatePerson(g, pose, t, dt) {
     head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.72, pb);
   }
 
-  /* —— 眨眼：仅对带 eyeL/eyeR 眼组的角色（主角哪吒）生效；约 4.4s 一次、闭合 0.16s，
-        让“活泼眼神”在待机/行走时也有生命感；NPC 无眼组则自动跳过。 —— */
+  /* —— #91 表情情绪层（仅主角哪吒：有 browL/innerMouth/teeth）：按姿态驱动眉/眼/嘴，
+        配合眨眼，让主角有开心、兴奋、惊喜、专注、吃力等情绪；NPC 仅保留眨眼。 —— */
+  const isHero = !!(p.browL || p.innerMouth || p.teeth);
+  // 各姿态表情目标：eye=睁眼度(纵向) lift=眉抬高 angle=眉内八(专注) mouth=口腔张合
+  const EXPR = {
+    idle:   { eye: 1.0,  lift: 0.004, angle: 0.0,  mouth: 1.0 },
+    walk:   { eye: 1.03, lift: 0.006, angle: 0.02, mouth: 1.05 },
+    run:    { eye: 1.1,  lift: 0.012, angle: -0.02, mouth: 1.22 },
+    jump:   { eye: 1.18, lift: 0.02,  angle: -0.05, mouth: 1.45 },
+    attack: { eye: 0.82, lift: -0.006, angle: 0.16, mouth: 0.72 },
+    crouch: { eye: 0.92, lift: -0.002, angle: 0.08, mouth: 0.9 },
+    prone:  { eye: 0.9,  lift: -0.004, angle: 0.1,  mouth: 0.85 },
+    crawl:  { eye: 0.92, lift: -0.002, angle: 0.08, mouth: 0.9 },
+    work:   { eye: 0.95, lift: -0.002, angle: 0.06, mouth: 0.92 },
+    guard:  { eye: 1.0,  lift: 0.0,   angle: 0.03, mouth: 0.95 }
+  };
+  if (isHero) {
+    if (!g.userData._expr) g.userData._expr = { eye: 1, lift: 0, angle: 0, mouth: 1 };
+    const ex = g.userData._expr;
+    const tg = EXPR[pose] || EXPR.idle;
+    const k = 1 - Math.exp(-10 * dtc);
+    ex.eye += (tg.eye - ex.eye) * k;
+    ex.lift += (tg.lift - ex.lift) * k;
+    ex.angle += (tg.angle - ex.angle) * k;
+    ex.mouth += (tg.mouth - ex.mouth) * k;
+    if (p.browL) { p.browL.position.y = 0.108 + ex.lift; p.browL.rotation.z = -ex.angle; }
+    if (p.browR) { p.browR.position.y = 0.108 + ex.lift; p.browR.rotation.z = ex.angle; }
+    if (p.innerMouth) p.innerMouth.scale.set(1, ex.mouth, 1);
+  }
+  // 眨眼：约 4.4s 一次、闭合 0.16s；主角与 NPC 均生效（无眼组则跳过）
   if (eyeL || eyeR) {
     if (typeof g.userData._blinkOff !== 'number') g.userData._blinkOff = Math.random() * 4;
     const cycle = 4.4;
     const bt = (t + g.userData._blinkOff) % cycle;
     let blink = 1;
     if (bt > cycle - 0.16) {
-      const k = Math.min(1, Math.max(0, (bt - (cycle - 0.16)) / 0.16));
-      blink = 1 - Math.sin(k * Math.PI) * 0.94;
+      const kk = Math.min(1, Math.max(0, (bt - (cycle - 0.16)) / 0.16));
+      blink = 1 - Math.sin(kk * Math.PI) * 0.94;
     }
-    if (eyeL) eyeL.scale.y = blink;
-    if (eyeR) eyeR.scale.y = blink;
+    const eyeOpen = isHero ? g.userData._expr.eye : 1;
+    if (eyeL) eyeL.scale.set(1, eyeOpen * blink, 1);
+    if (eyeR) eyeR.scale.set(1, eyeOpen * blink, 1);
   }
 }
