@@ -68,12 +68,15 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
 sun.position.set(70, 95, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -120;
-sun.shadow.camera.right = 120;
-sun.shadow.camera.top = 120;
-sun.shadow.camera.bottom = -120;
-sun.shadow.camera.far = 300;
+sun.shadow.mapSize.set(2048, 2048); // #85 阴影贴图提精（原1024覆盖240单位，低角度长投影呈深色条纹）
+sun.shadow.camera.left = -135;
+sun.shadow.camera.right = 135;
+sun.shadow.camera.top = 135;
+sun.shadow.camera.bottom = -135;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 320;
+sun.shadow.bias = -0.0004;      // 消除阴影 acne/条纹
+sun.shadow.normalBias = 0.03;   // 避免台基/曲面阴影自遮挡
 scene.add(sun);
 
 /* #81 昼夜系统：晨/午/昏/夜关键帧 + 太阳/月亮运动 + 自动循环（120s 一昼夜），兼容两个天空穹顶 */
@@ -90,6 +93,7 @@ function toWorld(x, y) {
 /* 布局校正：非同一组群、原始点位过窄的殿宇做小幅径向外推（世界坐标偏移）。
    同一连续序列（西洋楼轴线、含经堂-淳化轩、法慧-宝相、线法序列）保留紧邻。 */
 const LAYOUT_FIX = {
+  // —— 西北/北部组团（历史校正，保留）——
   yuyueyuanfei:  { dz: -6 },   // 鱼跃鸢飞：最北面，北推
   xifengxiuse:    { dz: 3 },    // 西峰秀色：南移，与鱼跃鸢飞拉开（舍卫城北部组团，紧邻属组群）
   huifangshuyuan:{ dx: -3 },    // 汇芳书院：西移
@@ -97,10 +101,38 @@ const LAYOUT_FIX = {
   ritianlinyu:    { dz: -3 },   // 日天琳宇：北移
   tongleyuan:    { dz: 3 },    // 同乐园：南移，与日天琳宇拉开
   zuoshilinliu:  { dx: 5 },   // 坐石临流：东偏出城垣，舍卫城佛城居中
-  louyuekaiyun:  { dx: 7 },   // 镂月开云：后湖东南岸，东移出湖心
   kuorandagong:  { dx: -6, dz: -6 }, // 廓然大公：圆明园北部大池组团，北出福海
-  hanqiuguan:    { dz: 12 },  // 涵秋馆：绮春湖南岸临水馆舍，移出湖心
-  tiandiyijiachun:{ dx: -3 }  // 天地一家春：寝宫院落，西移临湖岸、不入水
+  tiandiyijiachun:{ dx: -3 },  // 天地一家春：寝宫院落，西移临湖岸、不入水
+
+  // —— #85 依官网《圆明园导览图》校准·福海四岸（蓬岛瑶台在湖西部小岛）——
+  hanxulangjian: { dx: -40.2, dz: 4.2 },  // 涵虚朗鉴：福海西岸中部（拾光买卖街旁），原误在东岸
+  jiexiushanfang:{ dx: -29, dz: -0.2 },   // 接秀山房：福海西岸偏南，原误在湖中
+  pinghuqiuyue:  { dx: 51.8, dz: -51 },   // 平湖秋月：福海西北岸（四宜书屋西），原误在后湖南
+  zaoshenyude:   { dx: 47.8, dz: -16.2 }, // 澡身浴德：福海西南岸
+  jiajingmingqin:{ dx: 22.2, dz: -14.2 }, // 夹镜鸣琴：福海南岸
+  bieyoudongtian:{ dx: 9.8, dz: -2.2 },   // 别有洞天：福海东南岸
+
+  // —— #85 后湖环湖（九洲清晏在南岸大岛，近圆湖）——
+  ciyunpuhu:     { dx: 13.8, dz: 14.6 },  // 慈云普护：后湖北岸偏东
+  xinghuachunguan:{ dx: 10.6, dz: 14.6 }, // 杏花春馆：后湖北岸偏西
+  bitongshuyuan: { dx: -13.2, dz: -9.8 }, // 碧桐书院：后湖东北岸
+  tianrantuhua:  { dx: -1, dz: -12.2 },   // 天然图画：后湖东岸
+  louyuekaiyun:  { dx: 5, dz: -6.2 },     // 镂月开云：后湖东南岸（替换旧 dx7）
+  changchunxianguan:{ dx: 17.8, dz: 10.8 },// 长春仙馆：前湖西南岸
+
+  // —— #85 长春园湖（海岳开襟在中央偏西圆岛；北岸法慧-宝相-泽兰，南岸含经堂）——
+  hanjingtang:   { dx: 0, dz: 25.4 },     // 含经堂：长春园湖南岸（原在湖中）
+  chunhuaxuan:   { dx: -0.4, dz: 23.4 },  // 淳化轩：含经堂旁，随南岸
+  zelantang:     { dx: -21.8, dz: -9.6 }, // 泽兰堂：长春园湖北岸
+  fahuisi:       { dx: -58.2, dz: 5.4 },  // 法慧寺：湖北岸西端、福海-长春园南北堤上
+  baoxiangsi:    { dx: -49.8, dz: -3.2 }, // 宝相寺：湖北岸（法慧寺东、泽兰堂西）
+
+  // —— #85 绮春园凤麟洲湖（敷春堂在东岸，涵秋馆在西北岸）——
+  fuchuntang:    { dx: 47.8, dz: 3.8 },  // 敷春堂：凤麟洲湖东岸（原误在西岸）
+  hanqiuguan:    { dx: -5, dz: -25 },     // 涵秋馆：凤麟洲湖西北岸（替换旧 dz12）
+  zhanshiyinglv: { dx: 0.2, dz: 7 },      // 展诗应律：凤麟洲湖南岸
+  yinghuidian:   { dx: 47.8, dz: -19 },   // 迎晖殿：敷春堂正南
+  zhengjuesi:    { dx: 38.8, dz: -5 }    // 正觉寺：绮春园东南（绮春园宫门旁）
 };
 
 /* ---------- 地面 / 水面 / 分区底色 ---------- */
@@ -274,10 +306,11 @@ function water(x, z, r, sx = 1, sz = 1) {
   addEllipse(x, z, r * sx * 0.92, r * sz * 0.92);
   scene.add(createShoreline(x, z, r, sx, sz)); // #80 石砌水线+岸坡滩地+石块，清晰水陆分界
 }
-water(-60, 0, 13, 1.3, 1.0);     // 后湖（环绕九洲清晏大岛）
-water(-4, -30, 20, 1.25, 1.0);    // 福海（圆明园东部大湖，蓬岛瑶台湖心）
-water(46, -43, 11.5, 1.2, 1.0);  // 长春园西湖（海岳开襟圆形台基）
-water(62, 36, 13.5, 1.35, 0.85);  // 绮春湖面（凤麟洲等水洲）
+water(-58, -22, 19, 1.18, 1.0);    // 后湖（官网近圆湖，九洲清晏在南岸大岛；西移收紧，与福海留陆地间隔）
+water(-62, 16, 12, 1.3, 0.75);     // 前湖（#85新增：九洲清晏与正大光明之间，官网“前湖”）
+water(6, -28, 27, 1.12, 1.08);     // 福海（圆明园最大不规则湖；蓬岛瑶台在湖西部小岛，故中心东移）
+water(60, -38, 17, 1.2, 1.0);      // 长春园湖（海岳开襟在湖中央偏西圆岛；东移，与福海以南北堤相隔）
+water(76, 22, 18, 1.15, 1.05);     // 绮春园凤麟洲湖（凤麟洲岛居中，依官网重塑）
 
 /* ---------- 真实 glb 模型 ---------- */
 const draco = new DRACOLoader();
@@ -397,10 +430,11 @@ SCENES.forEach((s) => {
 
 /* ---------- 植被与山石（按水岸 / 寺院 / 村落分区配植，避让建筑） ---------- */
 const waterBodies = [
-  { x: -60, z: 0, r: 13, sx: 1.3, sz: 1.0 },
-  { x: -4, z: -30, r: 20, sx: 1.25, sz: 1.0 },
-  { x: 46, z: -43, r: 11.5, sx: 1.2, sz: 1.0 },
-  { x: 62, z: 36, r: 13.5, sx: 1.35, sz: 0.85 }
+  { x: -58, z: -22, r: 19, sx: 1.18, sz: 1.0 },    // 后湖
+  { x: -62, z: 16, r: 12, sx: 1.3, sz: 0.75 },    // 前湖
+  { x: 6, z: -28, r: 27, sx: 1.12, sz: 1.08 },    // 福海
+  { x: 60, z: -38, r: 17, sx: 1.2, sz: 1.0 },     // 长春园湖
+  { x: 76, z: 22, r: 18, sx: 1.15, sz: 1.05 }     // 绮春园凤麟洲湖
 ];
 function nearSpot(x, z, pad = 6) {
   return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
@@ -1421,7 +1455,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
-  player, playerState, animatePerson, npcs, touch, colliders, gp, grassField,
+  player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },

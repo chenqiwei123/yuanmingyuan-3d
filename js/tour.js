@@ -314,11 +314,15 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
 sun.position.set(45, 70, 25);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -90;
-sun.shadow.camera.right = 90;
-sun.shadow.camera.top = 90;
-sun.shadow.camera.bottom = -90;
+sun.shadow.mapSize.set(2048, 2048); // #85 阴影提精，消除低角度长投影条纹
+sun.shadow.camera.left = -100;
+sun.shadow.camera.right = 100;
+sun.shadow.camera.top = 100;
+sun.shadow.camera.bottom = -100;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 320;
+sun.shadow.bias = -0.0004;      // 消除阴影 acne/条纹
+sun.shadow.normalBias = 0.03;   // 避免台基/曲面阴影自遮挡
 scene.add(sun);
 
 /* #81 昼夜系统（西洋楼）：晨/午/昏/夜 + 太阳/月亮 + 自动循环（120s 一昼夜） */
