@@ -156,34 +156,168 @@ function makeTuftGeometry() {
   return geo;
 }
 
-/* 草簇实例场：count 个实例，canPlace(x,z) 为 false 则跳过；1 draw call */
-export function createGrassField({ count = 4000, halfW = 140, halfD = 120, canPlace = null, y = 0 } = {}) {
+/* 草簇实例场：count 个实例，canPlace(x,z) 为 false 则跳过；1 draw call。
+   返回的 InstancedMesh 附带 updateGrass(px,pz,dt)：玩家经过时草簇沿行进方向并向两侧倒伏/拨开，
+   离开后阻尼回弹，形成“穿越草丛”的触感。 */
+export function createGrassField({
+  count = 4000, halfW = 140, halfD = 120, canPlace = null, y = 0,
+  patchCount = 0, patchPer = 0, patchRadius = 2.8, patchCenters = null
+} = {}) {
   const geo = makeTuftGeometry();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
-  const mesh = new THREE.InstancedMesh(geo, mat, count);
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
+  // 每簇基础变换 + 当前弯曲强度（CPU 交互用，避免每帧重建对象）
+  const tufts = [];
+  // 先收集全部簇（全局均匀 + 簇生斑块），再一次性建 InstancedMesh，
+  // 使斑块草与全局草共用同一个实例网格与同一套 updateGrass 倒伏交互（单 draw call）。
+  const items = [];
+  const addTuft = (x, z) => {
+    if (canPlace && !canPlace(x, z)) return false;
+    const rotY = Math.random() * Math.PI * 2;
+    const s = 0.72 + Math.random() * 0.55; // 草簇整体放大（叶高约 0.4–0.65m），第三人称远景下穿越更明显
+    items.push({
+      x, z, rotY,
+      sx: s * (0.85 + Math.random() * 0.3),
+      sy: s * (0.9 + Math.random() * 0.35),
+      sz: s * (0.85 + Math.random() * 0.3),
+      hue: 0.24 + Math.random() * 0.08,
+      sat: 0.45 + Math.random() * 0.18,
+      lit: 0.42 + Math.random() * 0.16
+    });
+    return true;
+  };
+  // 1) 全局均匀草簇（草地底色）
   let placed = 0, tries = 0;
   while (placed < count && tries < count * 12) {
     tries++;
     const x = (Math.random() - 0.5) * 2 * halfW;
     const z = (Math.random() - 0.5) * 2 * halfD;
-    if (canPlace && !canPlace(x, z)) continue;
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-    const s = 0.55 + Math.random() * 0.5;
-    dummy.scale.set(s * (0.85 + Math.random() * 0.3), s * (0.9 + Math.random() * 0.35), s * (0.85 + Math.random() * 0.3));
-    dummy.updateMatrix();
-    mesh.setMatrixAt(placed, dummy.matrix);
-    c.setHSL(0.24 + Math.random() * 0.08, 0.45 + Math.random() * 0.18, 0.42 + Math.random() * 0.16);
-    mesh.setColorAt(placed, c);
-    placed++;
+    if (addTuft(x, z)) placed++;
   }
-  mesh.count = placed;
+  // 2) 簇生草丛斑块：真实草丛本就簇生/斑块状分布（非均匀地毯），局部高密度让玩家穿过时
+  //    成片倒伏、向两侧拨开，形成《和平精英》式“穿越草丛”的触感；斑块中心须落在可放置草坪。
+  const centers = [];
+  const pushCenter = (cx, cz, r) => {
+    if (canPlace && !canPlace(cx, cz)) return false;
+    centers.push({ x: cx, z: cz, r });
+    return true;
+  };
+  if (Array.isArray(patchCenters)) {
+    for (const pc of patchCenters) {
+      if (pc && typeof pc.x === 'number' && typeof pc.z === 'number') {
+        pushCenter(pc.x, pc.z, typeof pc.r === 'number' ? pc.r : patchRadius);
+      }
+    }
+  }
+  let guard = 0;
+  while (centers.length < patchCount && guard < patchCount * 20) {
+    guard++;
+    const cx = (Math.random() - 0.5) * 2 * halfW;
+    const cz = (Math.random() - 0.5) * 2 * halfD;
+    pushCenter(cx, cz, patchRadius * (0.8 + Math.random() * 0.5));
+  }
+  for (const ct of centers) {
+    let n = 0, t = 0;
+    while (n < patchPer && t < patchPer * 16) {
+      t++;
+      const ang = Math.random() * Math.PI * 2;
+      const rr = ct.r * Math.sqrt(Math.random()); // 圆盘采样
+      // 边缘柔化：中心约 60% 半径内满密度，向外到边缘接受率线性降到 0，
+      // 使斑块由密到疏自然过渡（真实草丛边缘有零星草），避免整齐的硬圆边
+      const edge = rr / ct.r;
+      const accept = edge < 0.6 ? 1 : Math.max(0, 1 - (edge - 0.6) / 0.4);
+      if (Math.random() > accept) continue;
+      if (addTuft(ct.x + Math.cos(ang) * rr, ct.z + Math.sin(ang) * rr)) n++;
+    }
+  }
+  // 一次性创建实例网格并填充
+  const total = items.length;
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(total, 1));
+  for (let i = 0; i < total; i++) {
+    const it = items[i];
+    dummy.position.set(it.x, y, it.z);
+    dummy.rotation.set(0, it.rotY, 0);
+    dummy.scale.set(it.sx, it.sy, it.sz);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    c.setHSL(it.hue, it.sat, it.lit);
+    mesh.setColorAt(i, c);
+    tufts.push({ x: it.x, z: it.z, rotY: it.rotY, sx: it.sx, sy: it.sy, sz: it.sz, bend: 0 });
+  }
+  mesh.count = total;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
+  mesh.patchCenters = centers; // 实际生效的斑块中心（供验收/调试定位）
+
+  // —— 玩家穿越交互：附近草簇倒伏/拨开，离开回弹 ——
+  const R = 4.6;                 // 影响半径（米）：第三人称远景下扩大响应范围，保证玩家周围一圈草被拨开
+  const MAX_ANGLE = 1.05;        // 最大倒伏角（弧度，约 60°，穿越时明显拨开）
+  const axis = new THREE.Vector3();
+  const qBase = new THREE.Quaternion();
+  const qBend = new THREE.Quaternion();
+  const qFinal = new THREE.Quaternion();
+  const eul = new THREE.Euler();
+  let lastX = 0, lastZ = 0, hasLast = false, velX = 0, velZ = 0;
+  mesh.updateGrass = function (px, pz, dt) {
+    dt = Math.min(Math.max(dt, 0.001), 0.05);
+    if (hasLast) {
+      const ivx = (px - lastX) / dt, ivz = (pz - lastZ) / dt;
+      velX += (ivx - velX) * 0.25;
+      velZ += (ivz - velZ) * 0.25;
+    }
+    lastX = px; lastZ = pz; hasLast = true;
+    const speed = Math.hypot(velX, velZ);
+    const moving = speed > 0.6;
+    const dirX = moving ? velX / speed : 0, dirZ = moving ? velZ / speed : 0;
+    const moveK = Math.min(speed / 4.5, 1);
+    let dirty = false;
+    for (let i = 0; i < tufts.length; i++) {
+      const t = tufts[i];
+      const dx = t.x - px, dz = t.z - pz;
+      const dist = Math.hypot(dx, dz);
+      let target = 0;
+      if (dist < R) {
+        const near = 1 - dist / R;
+        // 行进方向倒伏 + 向两侧/前方拨开；静止站在草中时身体半径内轻微压弯
+        const staticK = dist < 0.75 ? 0.42 : 0;
+        target = Math.max(near * moveK * 0.95, staticK);
+      }
+      const prev = t.bend;
+      t.bend += (target - t.bend) * (1 - Math.exp(-14 * dt));
+      if (t.bend < 0.002 && target === 0) t.bend = 0;
+      if (Math.abs(t.bend - prev) > 0.0008 || t.bend > 0.002) {
+        dirty = true;
+        if (t.bend > 0.002) {
+          // 弯曲方向 = 行进方向*0.8 + 远离玩家径向*0.6（正前方顺倒、两侧向外分开）
+          let bx = dirX * 0.8, bz = dirZ * 0.8;
+          if (dist > 1e-4) { bx += (dx / dist) * 0.6; bz += (dz / dist) * 0.6; }
+          const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
+          // 旋转轴 = Y × bendDir = (bz, 0, -bx)，绕此轴倾斜使草尖倒向 bendDir
+          axis.set(bz, 0, -bx);
+          qBend.setFromAxisAngle(axis, t.bend * MAX_ANGLE);
+          eul.set(0, t.rotY, 0);
+          qBase.setFromEuler(eul);
+          qFinal.copy(qBend).multiply(qBase);
+          dummy.position.set(t.x, y, t.z);
+          dummy.quaternion.copy(qFinal);
+          dummy.scale.set(t.sx, t.sy, t.sz);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        } else {
+          // 回弹到基础矩阵
+          dummy.position.set(t.x, y, t.z);
+          dummy.rotation.set(0, t.rotY, 0);
+          dummy.scale.set(t.sx, t.sy, t.sz);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        }
+      }
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  };
   return mesh;
 }
 

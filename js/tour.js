@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson } from './npc.js?v=2';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=2';
+import { makePerson, animatePerson } from './npc.js?v=3';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=3';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
-import { natureTextures } from './buildings.js?v=23';
+import { natureTextures } from './buildings.js?v=24';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -182,14 +182,12 @@ window.addEventListener('pointermove', (e) => {
 });
 
 function applyPose(g, pose) {
+  // 俯卧翻转/贴地由 animatePerson 的 body 层处理（跟随朝向）；外层只做蹲压缩与地面高度
   g.rotation.x = 0;
   g.scale.set(1, 1, 1);
   g.position.y = 0;
   if (pose === 'crouch') {
     g.scale.set(1, 0.72, 1);
-  } else if (pose === 'prone') {
-    g.rotation.x = Math.PI / 2;
-    g.position.y = 0.22;
   }
 }
 
@@ -246,7 +244,9 @@ function updateWalk(dt) {
   player.position.copy(st.pos);
   applyPose(player, st.pose);
   st.t = (st.t || 0) + dt;
-  animatePerson(player, st.pose, st.t);
+  animatePerson(player, st.pose, st.t, dt);
+  // 草丛穿越：玩家经过时附近草簇倒伏拨开，离开后回弹
+  if (grassFieldTour && grassFieldTour.updateGrass) grassFieldTour.updateGrass(player.position.x, player.position.z, dt);
 
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
   const camDist = st.pose === 'prone' ? 3.2 : 4.2;
@@ -451,8 +451,17 @@ placeholders.forEach(([id, x, z, color]) => {
 });
 
 /* ---------- #66 草坪草簇（实例化，避让建筑/湖面） ---------- */
+/* 出生点（初始相机 (30,18,38) 前方约 3m ≈ (28,36)）周围环形预置斑块，其余全园随机；
+   西洋楼建筑/湖面多，斑块数量与密度收敛，总量与原 18000 基本持平。 */
+const tourSpawnCenters = [];
+for (let i = 0; i < 8; i++) {
+  const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
+  const dist = 5 + Math.random() * 13;
+  tourSpawnCenters.push({ x: 28 + Math.cos(ang) * dist, z: 36 + Math.sin(ang) * dist, r: 2.2 + Math.random() * 0.7 });
+}
 const grassFieldTour = createGrassField({
-  count: 2600, halfW: 205, halfD: 205,
+  count: 15000, halfW: 205, halfD: 205,
+  patchCount: 18, patchPer: 160, patchRadius: 2.6, patchCenters: tourSpawnCenters,
   canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z) && !inLake(x, z)
 });
 scene.add(grassFieldTour);
@@ -717,7 +726,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, colliders, getYaw: () => yaw, getDragging: () => dragging, gp };
+window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);

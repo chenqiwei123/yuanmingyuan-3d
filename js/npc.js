@@ -7,7 +7,7 @@
  *  所有部件共享材质、控制 mesh 数量，依赖视锥剔除控制每帧 draw call。
  * ========================================================================== */
 import * as THREE from 'three';
-import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=23';
+import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=24';
 
 const ROBE = {
   official: M.robeOfficial,
@@ -315,10 +315,11 @@ export function makePerson(role = 'guest') {
  * 部件级动画：走/跑（摆腿+摆臂+袍摆+起伏+重心）、蹲/跳/趴/攻击/爬行、
  * 劳作/站岗/待机。兼容无 hem 的主角哪吒。
  * ========================================================================== */
-export function animatePerson(g, pose, t) {
+export function animatePerson(g, pose, t, dt) {
   const p = g.userData && g.userData.parts;
   if (!p) return;
-  const { body, head, armL, armR, legL, legR, hem } = p;
+  const { body, head, armL, armR, legL, legR, hem, kneeL, kneeR, footL, footR } = p;
+  const dtc = (typeof dt === 'number' && dt > 0) ? dt : 0.016;
 
   body.rotation.set(0, 0, 0);
   body.position.set(0, 0, 0);
@@ -328,6 +329,10 @@ export function animatePerson(g, pose, t) {
   armR.rotation.set(0, 0, 0);
   if (legL) legL.rotation.set(0, 0, 0);
   if (legR) legR.rotation.set(0, 0, 0);
+  if (kneeL) kneeL.rotation.set(0, 0, 0);
+  if (kneeR) kneeR.rotation.set(0, 0, 0);
+  if (footL) footL.rotation.set(0, 0, 0);
+  if (footR) footR.rotation.set(0, 0, 0);
   if (hem) hem.rotation.set(0, 0, 0);
 
   const breathe = Math.sin(t * 1.7);
@@ -368,8 +373,7 @@ export function animatePerson(g, pose, t) {
     if (legR) legR.rotation.x = -0.2;
     head.rotation.x = -0.1;
   } else if (pose === 'prone') {
-    armL.rotation.x = 0.4;
-    armR.rotation.x = 0.4;
+    // 俯卧姿态统一由函数末尾的“俯卧混合层”驱动（body 翻转 + 四肢/膝/脚），此处不设基础值
   } else if (pose === 'attack') {
     const ph = t * 7.5;
     const punchR = Math.max(0, Math.sin(ph));
@@ -419,5 +423,44 @@ export function animatePerson(g, pose, t) {
     head.rotation.x = Math.sin(t * 1.1) * 0.05;
     armL.rotation.x = breathe * 0.06;
     armR.rotation.x = -breathe * 0.06;
+  }
+
+  /* ======================================================================
+   * 俯卧混合层：整体翻转放在 body 层（body 是外层 g 的子节点，处于 g.rotation.y
+   * 朝向坐标系内，故翻转方向跟随玩家朝向；避免旧版外层 g.rotation.x 与 yaw 耦合、
+   * 翻转不跟朝向的问题）。pb 为 0→1 的平滑混合系数，趴下/起身均有过渡；
+   * 躯干放平贴地、双臂前伸、双腿后伸、弯膝翘起小腿以露出赤脚、头微抬。
+   * ==================================================================== */
+  const ud = g.userData;
+  const pbTarget = pose === 'prone' ? 1 : 0;
+  ud._pb = THREE.MathUtils.damp(ud._pb || 0, pbTarget, 15, dtc);
+  const pb = ud._pb;
+  if (pb > 0.001) {
+    const proneY = (typeof ud.proneY === 'number') ? ud.proneY : 0.2;
+    // 躯干放平（正面朝下）并抬到贴地高度
+    body.rotation.x = THREE.MathUtils.lerp(body.rotation.x, Math.PI / 2, pb);
+    body.position.y = THREE.MathUtils.lerp(body.position.y, proneY, pb);
+    // 双臂向前下方伸直、手接近地面（α≈π+0.26 经 body 翻转后指向前下方），略外张
+    armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, Math.PI + 0.22, pb);
+    armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, Math.PI + 0.22, pb);
+    armL.rotation.z = THREE.MathUtils.lerp(armL.rotation.z, 0.17, pb);
+    armR.rotation.z = THREE.MathUtils.lerp(armR.rotation.z, -0.17, pb);
+    // 双腿向后伸直、自然分开（略外八），避免双脚重叠
+    if (legL) {
+      legL.rotation.x = THREE.MathUtils.lerp(legL.rotation.x, 0, pb);
+      legL.rotation.z = THREE.MathUtils.lerp(legL.rotation.z, 0.1, pb);
+    }
+    if (legR) {
+      legR.rotation.x = THREE.MathUtils.lerp(legR.rotation.x, 0, pb);
+      legR.rotation.z = THREE.MathUtils.lerp(legR.rotation.z, -0.1, pb);
+    }
+    // 膝盖弯曲：小腿自然上翘（放松俯卧），让赤脚在身后清晰露出
+    if (kneeL) kneeL.rotation.x = THREE.MathUtils.lerp(kneeL.rotation.x, 1.0, pb);
+    if (kneeR) kneeR.rotation.x = THREE.MathUtils.lerp(kneeR.rotation.x, 1.0, pb);
+    // 脚踝补偿：脚面朝上、脚趾朝后（α≈π/2 经 body 翻转后脚掌平放），略绷直
+    if (footL) footL.rotation.x = THREE.MathUtils.lerp(footL.rotation.x, Math.PI / 2 - 0.1, pb);
+    if (footR) footR.rotation.x = THREE.MathUtils.lerp(footR.rotation.x, Math.PI / 2 - 0.1, pb);
+    // 头抬起，脸朝前下方（能看到侧脸/眼睛），避免完全埋地
+    head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.72, pb);
   }
 }

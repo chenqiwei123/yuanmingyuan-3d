@@ -1678,20 +1678,45 @@ function buildNezha(g) {
   const body = new THREE.Group();
   g.add(body);
 
-  // 双腿：蓝色灯笼裤 + 赤足（髋部 pivot，行走可摆腿）
+  // 双腿：蓝色灯笼裤（大腿+小腿两段，膝部可弯）+ 赤足（脚掌+脚趾，脚踝可补偿）。
+  // 髋部 pivot 作为 legL/legR 供行走摆腿；knee/ankle 挂在 userData 供俯卧弯膝/摆脚。
   function makeLeg(side) {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.1, 0.55, 0);
-    body.add(pivot);
-    cyl(0.08, 0.13, 0.5, NEZHA_BLUE, 0, -0.25, 0, pivot, 8);
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), M.skin);
-    foot.position.set(side * 0.02, -0.5, 0.05);
-    foot.scale.set(1, 0.6, 1.3);
-    pivot.add(foot);
-    return pivot;
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.1, 0.55, 0);
+    body.add(hip);
+    // 大腿（髋→膝，长 0.27）
+    cyl(0.1, 0.12, 0.27, NEZHA_BLUE, 0, -0.135, 0, hip, 8);
+    // 膝盖节点
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.27, 0);
+    hip.add(knee);
+    // 小腿（膝→踝，长 0.23），宽松灯笼裤脚
+    cyl(0.115, 0.1, 0.23, NEZHA_BLUE, 0, -0.115, 0, knee, 8);
+    // 脚踝节点（赤脚挂其下，俯卧时可单独旋转使脚掌平放/绷直）
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -0.23, 0);
+    knee.add(ankle);
+    // 赤脚：脚掌（前掌宽、脚跟圆，略长）
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 9), M.skin);
+    foot.scale.set(1.02, 0.5, 1.55);
+    foot.position.set(side * 0.015, -0.012, 0.055);
+    ankle.add(foot);
+    // 脚趾：前端 4 个小趾（中间两趾略大），强化“赤脚”辨识度
+    for (let i = 0; i < 4; i++) {
+      const toeR = 0.021 - Math.abs(i - 1.5) * 0.003;
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(toeR, 7, 6), M.skin);
+      toe.position.set(side * 0.015 + (i - 1.5) * 0.033, -0.024, 0.158);
+      toe.scale.set(1, 0.8, 1.3);
+      ankle.add(toe);
+    }
+    hip.userData.knee = knee;
+    hip.userData.ankle = ankle;
+    return hip;
   }
   const legL = makeLeg(-1);
   const legR = makeLeg(1);
+  const kneeL = legL.userData.knee, kneeR = legR.userData.knee;
+  const footL = legL.userData.ankle, footR = legR.userData.ankle;
 
   // 躯干：红肚兜短衣 + 黄腰边 + 胸腹黄纹
   cyl(0.17, 0.2, 0.42, NEZHA_RED, 0, 0.78, 0, body, 10);
@@ -1716,15 +1741,7 @@ function buildNezha(g) {
   const armL = makeArm(-1);
   const armR = makeArm(1);
 
-  // 右手火尖枪：细杆 + 顶端红缨（随右臂摆动）
-  const spear = new THREE.Group();
-  const shaft = cyl(0.018, 0.018, 0.85, M.woodDk, 0, 0.35, 0, spear, 6);
-  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 7), NEZHA_RED);
-  tassel.position.y = 0.82;
-  spear.add(shaft, tassel);
-  spear.position.set(0.1, -0.4, 0);
-  spear.rotation.z = -0.5;
-  armR.add(spear);
+  // 右手火尖枪已按需求移除（手中不再持械，右臂保留自然摆动）
 
   // 头部节点（可转头 / 点头）
   const head = new THREE.Group();
@@ -1762,16 +1779,14 @@ function buildNezha(g) {
   tuft.rotation.z = -0.25;
   head.add(tuft);
 
-  // 混天绫：身后长飘带 + 腰侧短飘带
-  const sashBack = box(0.06, 0.85, 0.3, NEZHA_RED, -0.1, 0.7, -0.22, body);
-  sashBack.rotation.set(0.35, 0, 0.5);
-  const sashSide = box(0.05, 0.5, 0.2, NEZHA_RED, 0.18, 0.5, -0.1, body);
-  sashSide.rotation.set(0.2, 0, -0.7);
+  // 背部两条刚性红飘带（混天绫）已按需求移除：它们在背后交叉成 X 形“背带”，俯卧时还会翘起成红板。
 
   g.scale.setScalar(0.92);
   g.userData.isPerson = true;
   g.userData.role = 'nezha';
-  g.userData.parts = { body, head, armL, armR, legL, legR };
+  // proneY：俯卧时 body 抬升高度（body 局部，按躯干半径贴地）；knee/foot 供俯卧弯膝与赤脚姿态补偿
+  g.userData.proneY = 0.18;
+  g.userData.parts = { body, head, armL, armR, legL, legR, kneeL, kneeR, footL, footR };
   return shadowify(g);
 }
 

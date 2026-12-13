@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=23';
-import { makePerson, animatePerson } from './npc.js?v=2';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=2';
+import { buildBuilding, makeTree, makeRock, classifyScene } from './buildings.js?v=24';
+import { makePerson, animatePerson } from './npc.js?v=3';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome } from './nature.js?v=3';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=9';
 
@@ -457,8 +457,19 @@ for (let i = 0; i < 26; i++) {
 }
 
 /* ---------- #66 草坪草簇（实例化，避让建筑/水面/台基/路径） ---------- */
+/* 出生点（初始相机 (0,64,92) 前方约 3m ≈ (0,89)，面朝 -z）前方扇形预置簇生草丛斑块，
+   玩家进入行走即可穿过成片草丛；其余斑块全园随机散布。斑块与全局草同一实例网格、同一倒伏交互。 */
+const spawnGrassCenters = [];
+for (let i = 0; i < 14; i++) {
+  const ang = (Math.random() - 0.5) * 1.7;          // 相对 -z 行进方向 ±0.85rad
+  const dist = 4 + Math.random() * 24;              // 出生点前方 4~28m
+  spawnGrassCenters.push({ x: Math.sin(ang) * dist, z: 89 - Math.cos(ang) * dist, r: 2.3 + Math.random() * 0.9 });
+}
 const grassField = createGrassField({
-  count: 4600, halfW: 138, halfD: 118,
+  // 全局均匀草簇作草地底色（26000），另加 48 个簇生斑块（每块约 200 簇、半径约 2.8m，斑块内约 8 簇/㎡），
+  // 把局部密度集中到玩家常走的草坪，形成和平精英式“成片拨开穿越”，也更符合真实草丛簇生形态；单 draw call。
+  count: 26000, halfW: 138, halfD: 118,
+  patchCount: 48, patchPer: 200, patchRadius: 2.8, patchCenters: spawnGrassCenters,
   canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z, 0.8) && groundHeightAt(x, z) < 0.1
 });
 scene.add(grassField);
@@ -962,13 +973,13 @@ function applyPose(g, pose, st, dt) {
   const squashY = 1 - 0.16 * landK;
   const squashXZ = 1 + 0.1 * landK;
   const targetSY = (pose === 'crouch' ? 0.72 : 1) * squashY;
-  const targetRX = pose === 'prone' ? Math.PI / 2 : 0;
-  const targetOffY = pose === 'prone' ? 0.22 : 0;
+  // 俯卧的整体翻转与贴地抬升已移到 animatePerson 的 body 层（跟随朝向 yaw）；
+  // 外层 g 只负责朝向 rotation.y、地面高度与落地挤压，故 rotation.x 始终平滑回 0。
   g.scale.x = damp(g.scale.x, squashXZ, 18, dt);
   g.scale.y = damp(g.scale.y, targetSY, 18, dt);
   g.scale.z = damp(g.scale.z, squashXZ, 18, dt);
-  g.rotation.x = damp(g.rotation.x, targetRX, 16, dt);
-  g.position.y = st.pos.y + targetOffY;
+  g.rotation.x = damp(g.rotation.x, 0, 16, dt);
+  g.position.y = st.pos.y;
 }
 
 function updateWalk(dt) {
@@ -1070,7 +1081,9 @@ function updateWalk(dt) {
   player.position.copy(st.pos);
   applyPose(player, st.pose, st, dt);
   st.t = (st.t || 0) + dt;
-  animatePerson(player, st.pose, st.t);
+  animatePerson(player, st.pose, st.t, dt);
+  // 草丛穿越：玩家经过时附近草簇沿行进方向/向两侧倒伏拨开，离开后回弹
+  if (grassField && grassField.updateGrass) grassField.updateGrass(player.position.x, player.position.z, dt);
 
   // —— 第三人称相机：目标点平滑 + 射线防穿模 + 距离阻尼 + 奔跑 FOV + 落地震动 ——
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
@@ -1265,7 +1278,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson,
-  player, playerState, animatePerson, npcs, touch, colliders, gp,
+  player, playerState, animatePerson, npcs, touch, colliders, gp, grassField,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
   unstickNpc, pickNpcTarget,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
