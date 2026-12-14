@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=10';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=7';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=12';
+import { createGameplay } from './gameplay.js?v=13';
 import { natureTextures } from './buildings.js?v=36';
 let gp = null;
 

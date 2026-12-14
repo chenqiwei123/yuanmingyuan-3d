@@ -7,7 +7,9 @@ import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, mak
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=10';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=7';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=12';
+import { createGameplay } from './gameplay.js?v=13';
+// #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife } from './fx.js?v=4';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -29,12 +31,13 @@ const skyDome = new THREE.Mesh(
     fog: false,
     toneMapped: false,
     uniforms: {
-      uTop: { value: new THREE.Vector3(0x7e / 255, 0xaf / 255, 0xc9 / 255) },
-      uMid: { value: new THREE.Vector3(0xbc / 255, 0xd6 / 255, 0xe0 / 255) },
-      uLow: { value: new THREE.Vector3(0xcd / 255, 0xd6 / 255, 0xcf / 255) }
+      // #96 改为线性 THREE.Color 且命名 topColor/horizonColor，使 createDayNight.setSky 直接 copy 线性色，
+      // 配合 OutputPass 只做一次 sRGB 编码（旧版 sRGB 字节直写会被二次编码导致天空发白、夜不黑）
+      topColor: { value: new THREE.Color(0x7eafc9) },
+      horizonColor: { value: new THREE.Color(0xcdd6cf) }
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec3 vDir; uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uLow; void main(){ float h = vDir.y; vec3 c = h >= 0.0 ? mix(uMid, uTop, pow(clamp(h, 0.0, 1.0), 0.62)) : mix(uMid, uLow, clamp(-h * 3.2, 0.0, 1.0)); gl_FragColor = vec4(c, 1.0); }'
+    fragmentShader: 'varying vec3 vDir; uniform vec3 topColor; uniform vec3 horizonColor; void main(){ float h = vDir.y; vec3 c = h >= 0.0 ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.62)) : mix(horizonColor, horizonColor * 0.8, clamp(-h * 3.2, 0.0, 1.0)); gl_FragColor = vec4(c, 1.0); }'
   })
 );
 skyDome.frustumCulled = false;
@@ -85,6 +88,13 @@ const dayNight = createDayNight({
   scene, hemi, sun, fog: scene.fog, background: scene.background,
   skyMeshes: [skyDome, skyDomeA], dayLength: 120, start: 9.5
 });
+// #96 A2 程序化环境反射（PMREM 天空），让建筑/水面 PBR 材质获得柔和天光反射；envAPI 负责昼夜强度联动
+let envAPI = null;
+try { envAPI = createEnvironment(renderer, scene); } catch (e) { console.warn('environment 生成失败', e); }
+// #96 A1 后处理链（Bloom + 色彩分级/暗角）；控制台 __DEBUG.postFX.setEnabled(false) 可关闭
+const postFX = createPostFX(renderer, scene, camera);
+// #96 A4 体积云 + 太阳光晕/丁达尔
+const skyExtras = createSkyExtras(scene, sun, dayNight);
 
 /* ---------- 坐标映射（与沙盘一致） ---------- */
 function toWorld(x, y) {
@@ -332,12 +342,14 @@ function dampAngle(cur, tgt, lambda, dt) {
 
 const waterTex = makeWaterTexture();
 waterTex.repeat.set(5, 5);
+// #96 D2 真实水面 Shader 材质集合（菲涅尔/波纹/深度色/高光/雨涟漪/雾）
+const waterMats = [];
 function water(x, z, r, sx = 1, sz = 1) {
   const w = new THREE.Mesh(
     new THREE.CircleGeometry(r, 40),
     // #94 水面提亮：原 color 0x3a666e 过深，与近白波纹纹理相乘后整体发暗；改为通透湖蓝绿、
     // 降粗糙度增强天光高光、略降不透明度以透出岸线/水下层次。无 envMap 时 metalness 不宜高（否则金属反射缺环境而发黑）。
-    new THREE.MeshStandardMaterial({ color: 0x63a3ad, roughness: 0.2, metalness: 0.06, transparent: true, opacity: 0.86, map: waterTex })
+    (() => { const __wm = createWaterMaterial({ shallow: 0x4f9aa6, deep: 0x1f5d72, sky: 0xbfe0ee, opacity: 0.9, sunDir: sun.position.clone().normalize() }); waterMats.push(__wm.material); return __wm.material; })()
   );
   w.rotation.x = -Math.PI / 2;
   w.position.set(x, 0.04, z);
@@ -355,6 +367,9 @@ water(70, -35, 20, 1.2, 0.725);    // 长春园主湖（视觉半宽24/半深14.
 water(50, -38, 13, 1.0, 1.385);    // 西湖湾（半宽13/半深18，海岳开襟圆岛）
 water(100, -36, 17, 1.0, 0.824);   // 长春园东湾（半宽17/半深14，玉玲珑馆/映清斋）
 water(76, 22, 18, 1.15, 1.05);     // 绮春园凤麟洲湖（凤麟洲岛居中，依官网重塑）
+
+// #96 A3 天气系统（晴/多云/阴/雨/雾），与昼夜叠加；waterMats 已就绪
+const weather = createWeather({ scene, camera, sun, hemi, fog: scene.fog, skyMeshes: [skyDome, skyDomeA], waterMats });
 
 /* #88 独立湖中石岛平台（世界坐标，不随院落 scale 缩放）：
    用于含经堂—淳化轩共享大岛（官网导览图：二者同在长春园湖中南大岛）。
@@ -535,6 +550,15 @@ const waterBodies = [
   { x: 100, z: -36, r: 17, sx: 1.0, sz: 0.824 }, // 长春园东湾（玉玲珑馆/映清斋，半宽17/半深14）
   { x: 76, z: 22, r: 18, sx: 1.15, sz: 1.05 }     // 绮春园凤麟洲湖
 ];
+// #96 D3 生态小动物（蝴蝶/蜻蜓/游鸭/鱼群），沿湖岸与花丛布置
+const wildlife = createWildlife({
+  waterBodies,
+  flowerCenters: [
+    { x: -58, z: -8 }, { x: -64, z: 24 }, { x: -30, z: -30 }, { x: 2, z: -12 },
+    { x: 60, z: -18 }, { x: 84, z: -44 }, { x: 74, z: 34 }, { x: 92, z: 12 }
+  ]
+});
+scene.add(wildlife.group);
 function nearSpot(x, z, pad = 6) {
   return Object.values(spotPos).some((p) => Math.hypot(p.X - x, p.Z - z) < pad);
 }
@@ -860,6 +884,9 @@ const grassField = createGrassField({
   canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z, 0.8) && groundHeightAt(x, z) < 0.1 && !inShore(x, z) && !inPaving(x, z)
 });
 scene.add(grassField);
+// #96 D1 GPU 草风动（共享材质一次注入，覆盖所有分块；与玩家穿越倒伏叠加）
+const grassWindMat = (grassField.userData.chunks && grassField.userData.chunks[0]) ? grassField.userData.chunks[0].mesh.material : null;
+if (grassWindMat) applyGrassWind(grassWindMat, { amp: 0.055 });
 
 /* ---------- #67 荷塘水生植物（荷叶/荷花/芦苇/浮萍/莲藕，沿四湖岸线与浅水区） ---------- */
 const aquaticPlants = createAquaticPlants(waterBodies, {
@@ -1778,6 +1805,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
+  postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
@@ -2149,6 +2177,27 @@ function animate() {
   gp.update(dt);
   updateAtmosphere(dt);
   dayNight.update(dt); // #81 昼夜自动循环
+  // #96 天气叠加（在昼夜写入的光强/雾色之上做系数混合）+ 水面/云/生态/草风动
+  weather.update(dt, { sun: sun.intensity, hemi: hemi.intensity, fogColor: scene.fog.color });
+  // #96 环境反射强度随昼夜/云量衰减：白天柔和补光、夜晚近乎关闭，避免 PMREM 白天环境把夜景照亮
+  if (envAPI) {
+    const __envK = THREE.MathUtils.clamp(0.62 * (1 - dayNight.night * 0.92) * (1 - weather.cloud * 0.35), 0.05, 0.62);
+    envAPI.setIntensity(__envK);
+    weather.__envAcc = (weather.__envAcc || 0) + dt;
+    if (weather.__envAcc > 0.5) { weather.__envAcc = 0; envAPI.refresh(); }
+  }
+  postFX.bloom.strength = weather.bloom;
+  const __wt = clock.elapsedTime;
+  for (const __wm of waterMats) {
+    if (__wm.uniforms) {
+      if (__wm.uniforms.uTime) __wm.uniforms.uTime.value = __wt;
+      if (__wm.uniforms.uSunDir) __wm.uniforms.uSunDir.value.copy(sun.position).normalize();
+      if (__wm.uniforms.uDayK) __wm.uniforms.uDayK.value = 1 - dayNight.night * 0.92;
+    }
+  }
+  updateGrassWind(grassWindMat, __wt);
+  skyExtras.update(dt, __wt, weather);
+  wildlife.update(dt, __wt);
   // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
   if (!walk.active) {
     labelMeta.forEach(({ sprite, X, Z }) => {
@@ -2159,7 +2208,7 @@ function animate() {
   // #94 水面波纹缓慢流动（waterTex 为五湖共享，offset 同步；速率低，避免视觉眩晕）
   waterTex.offset.x = clock.elapsedTime * 0.006;
   waterTex.offset.y = Math.sin(clock.elapsedTime * 0.12) * 0.012;
-  renderer.render(scene, camera);
+  postFX.render(); // #96 A1 后处理链（Bloom/色彩分级/暗角/OutputPass）
 }
 animate();
 
@@ -2167,4 +2216,5 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  postFX.setSize(window.innerWidth, window.innerHeight);
 });

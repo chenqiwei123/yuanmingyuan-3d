@@ -476,12 +476,13 @@ export function createGameplay(opts = {}) {
         new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xf3c95a, emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.3 })
       );
       gem.position.y = 1.05; g.add(gem);
-      // 高光柱（远处可见）
+      // #96 收集信标光柱：由 8m 粗柱弱化为 3.2m 细柱、低透明度，并在 update 中按玩家距离淡入淡出，
+      // 避免全园十几根金柱在总览/夜景中形成“光柱森林”破坏写实感（和平精英式克制道具光效）
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.62, 8.0, 16, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xf3d98b, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.CylinderGeometry(0.06, 0.26, 3.2, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xf3d98b, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
       );
-      beam.position.y = 3.9; g.add(beam);
+      beam.position.y = 1.6; g.add(beam);
       g.position.set(spot.x, 2.0, spot.z);
       g.userData.baseY = 2.0; g.userData.phase = i * 0.7; g.userData.beam = beam; g.userData.gem = gem;
       scene.add(g);
@@ -794,7 +795,14 @@ export function createGameplay(opts = {}) {
       pm.g.rotation.y += dt * 1.1;
       pm.g.position.y = pm.g.userData.baseY + Math.sin(tNow * 1.6 + pm.g.userData.phase) * 0.16;
       if (pm.g.userData.gem) { pm.g.userData.gem.rotation.y += dt * 2.4; pm.g.userData.gem.rotation.x += dt * 1.1; }
-      if (pm.g.userData.beam) pm.g.userData.beam.material.opacity = 0.13 + 0.09 * (0.5 + 0.5 * Math.sin(tNow * 2.2 + pm.g.userData.phase));
+      if (pm.g.userData.beam) {
+        // #96 距离淡入淡出：12m 内全亮，54m 外隐藏；总览/夜景不再有光柱森林
+        const __dd = Math.hypot(pm.x - playerState.pos.x, pm.z - playerState.pos.z);
+        const __near = THREE.MathUtils.clamp(1 - (__dd - 12) / 42, 0, 1);
+        const __pulse = 0.5 + 0.5 * Math.sin(tNow * 2.2 + pm.g.userData.phase);
+        pm.g.userData.beam.material.opacity = (0.03 + 0.05 * __pulse) * __near;
+        pm.g.userData.beam.visible = __near > 0.02;
+      }
     }
     if (!hudVisible) return;
     questPulse += dt;
