@@ -7,7 +7,7 @@
  *  所有部件共享材质、控制 mesh 数量，依赖视锥剔除控制每帧 draw call。
  * ========================================================================== */
 import * as THREE from 'three';
-import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=32'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
+import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=36'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
 
 const ROBE = {
   official: M.robeOfficial,

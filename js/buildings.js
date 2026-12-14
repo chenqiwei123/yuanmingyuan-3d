@@ -1136,7 +1136,7 @@ export function makeDock(s = 1) {
 /* 标准院落：宫门 + 正殿 + 后殿 + 东西配殿 + 游廊 + 院墙 */
 export function createCourtyard(spec = {}) {
   const g = new THREE.Group();
-  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, doubleEave = false, threeDeep = false, islandBase = false } = spec;
+  const { bays = 5, scale = 1, roofMat = M.roofG, wallMat = M.wall, doubleEave = false, threeDeep = false, islandBase = false, islandW = null, islandD = null, islandCZ = null, islandCX = 0, ringBank = false } = spec;
 
   // —— 平面参数（院落 g 局部坐标，y=0 地面；整体再由 scale 等比缩放）——
   const zMain = -3;                       // 主殿中心 z
@@ -1244,26 +1244,67 @@ export function createCourtyard(spec = {}) {
   // 补覆盖全院落的石质岛基（顶与院落地面 y=0 齐平，garden.js 装配时整体抬升 0.15 露出水面）；
   // 岛基本身无 solid/footprint，不进水平碰撞（groundZones 提供可站立高度）。
   if (islandBase) {
-    box(29, 0.7, 32, M.stone, 0, -0.35, -3.8, g);
+    // #88 岛基尺寸：显式指定优先（含经堂-淳化轩共享大岛），否则按院落实际占地自动适配
+    // （局部单位，随 group.scale 整体缩放）。岛基顶与院落地面 y=0 齐平，garden.js 装配时整体抬升露出水面；
+    // 岛基本身无 solid/footprint，不进水平碰撞（groundZones 提供可站立高度）。
+    const halfW = sideX + 2.7;                                   // 东西到配殿外檐
+    const zNorthEdge = threeDeep ? rear.position.z - 8.7 : rear.position.z - 2.7; // 后殿北檐
+    const zSouthEdge = zGateSouth + 0.9;                         // 宫门石狮南缘
+    const fitCZ = (zNorthEdge + zSouthEdge) / 2;
+    const fitW = 2 * (halfW + 1.7);
+    const fitD = 2 * ((zSouthEdge - zNorthEdge) / 2 + 1.7);
+    const iW = islandW ?? fitW;
+    const iD = islandD ?? fitD;
+    const iCZ = islandCZ ?? fitCZ;
+    const iCX = islandCX || 0;
+    box(iW, 0.7, iD, M.stone, iCX, -0.35, iCZ, g);
 
-    // 仅沿东缘（+x，朝向后湖）布黄石驳岸；陆地侧不设整环石岸，避免圆石压在草地/邻院台基上。
-    const bankX = 14.5 + 0.55;
-    for (let z = -19.4; z <= 11.8; z += 1.55) {
+    // 沿岛基东缘（+x，朝水面）布黄石驳岸；陆地侧不设整环石岸，避免圆石压在草地/邻院台基上。
+    const bankX = iCX + iW / 2 + 0.55;
+    const zLo = iCZ - iD / 2 + 1.2, zHi = iCZ + iD / 2 - 1.2;
+    for (let z = zLo; z <= zHi; z += 1.55) {
       const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 + Math.random() * 0.32, 0), M.rockBank);
       r.scale.y = 0.6;
       r.position.set(bankX + (Math.random() - 0.5) * 0.35, 0.16, z + (Math.random() - 0.5) * 0.35);
       r.rotation.set(Math.random(), Math.random(), Math.random());
       g.add(r);
     }
+    // #88 长春园湖中岛（ringBank）/小岛（iW<24）补西/南/北三缘驳岸，形成完整环岛石岸；
+    // 大岛（九洲清晏，iW≥24 且未标 ringBank）保持仅东缘。
+    if (ringBank || iW < 24) {
+      const bankW = iCX + iW / 2 + 0.5;
+      for (let z = zLo; z <= zHi; z += 1.7) {
+        [-1, 1].forEach((sx) => {
+          if (sx === 1) return; // 东缘已布
+          const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46 + Math.random() * 0.3, 0), M.rockBank);
+          r.scale.y = 0.6;
+          r.position.set(iCX + sx * (iW / 2 + 0.5) + (Math.random() - 0.5) * 0.3, 0.16, z + (Math.random() - 0.5) * 0.3);
+          r.rotation.set(Math.random(), Math.random(), Math.random());
+          g.add(r);
+        });
+      }
+      const bankZ = iCZ + iD / 2 + 0.5;
+      for (let x = iCX - iW / 2 + 1.2; x <= iCX + iW / 2 - 1.2; x += 1.7) {
+        [-1, 1].forEach((sz) => {
+          const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46 + Math.random() * 0.3, 0), M.rockBank);
+          r.scale.y = 0.6;
+          r.position.set(x + (Math.random() - 0.5) * 0.3, 0.16, iCZ + sz * (iD / 2 + 0.5) + (Math.random() - 0.5) * 0.3);
+          r.rotation.set(Math.random(), Math.random(), Math.random());
+          g.add(r);
+        });
+      }
+    }
 
     // 东西跨院空带对称补生活陈设（花坛/石灯/石桌凳），均在岛基内、避开配殿/游廊/中轴御道。
-    // 前院跨院（配殿南端 z≈1.95 以南、游廊以东 x>8.2）；后院跨院（配殿北端 z≈-5.95 以北）。
-    [-1, 1].forEach((s) => {
-      const fb1 = makeFlowerBed(0.9); fb1.position.set(s * 11.6, 0, 4.6); g.add(fb1);
-      const sl1 = makeStoneLantern(0.9); sl1.position.set(s * 12.2, 0, 7.4); g.add(sl1);
-      const ts = makeTableSet(0.8); ts.position.set(s * 11.4, 0, -9.2); g.add(ts);
-      const fb2 = makeFlowerBed(0.85); fb2.position.set(s * 11.8, 0, -14.2); g.add(fb2);
-    });
+    // 仅大岛（iW≥24）布置；小岛岛基窄，跨院陈设会落到水中。
+    if (iW >= 24) {
+      [-1, 1].forEach((s) => {
+        const fb1 = makeFlowerBed(0.9); fb1.position.set(s * 11.6, 0, 4.6); g.add(fb1);
+        const sl1 = makeStoneLantern(0.9); sl1.position.set(s * 12.2, 0, 7.4); g.add(sl1);
+        const ts = makeTableSet(0.8); ts.position.set(s * 11.4, 0, -9.2); g.add(ts);
+        const fb2 = makeFlowerBed(0.85); fb2.position.set(s * 11.8, 0, -14.2); g.add(fb2);
+      });
+    }
   }
 
   attachColliders(g);
@@ -1579,8 +1620,17 @@ export function createWesternComplex(spec = {}) {
   const { scale = 1, westSub = 'hall' } = spec;
 
   if (westSub === 'pond') {
-    // 方河：长方形水池
-    box(10, 0.15, 6, M.roofB, 0, 0.08, 0, g);
+    // 方河：线法山东侧东西向长条水池（官网导览图为长矩形蓝水面；#88c 原误用 M.roofB 深色盒体，改为石岸+通透水面）
+    box(15.6, 0.32, 5.4, M.stone, 0, 0.12, 0, g);                 // 石砌池岸（略大于水面形成压边）
+    const pondMat = new THREE.MeshStandardMaterial({
+      color: 0x4f93a3, roughness: 0.16, metalness: 0.06,
+      transparent: true, opacity: 0.9, side: THREE.DoubleSide
+    });
+    const pondWater = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 4.4), pondMat);
+    pondWater.rotation.x = -Math.PI / 2;
+    pondWater.position.y = 0.3;
+    pondWater.receiveShadow = true;
+    g.add(pondWater);
     g.scale.setScalar(scale);
     return shadowify(g);
   }
@@ -1615,6 +1665,67 @@ export function createWesternComplex(spec = {}) {
     return shadowify(g);
   }
 
+  // #88c 西洋楼遗址：大水法（残拱）/远瀛观（高台残壁）。原默认分支是完整白色平顶盒，
+  // 与“遗址”史实不符；改为石砌台基 + 断柱 + 残缺拱券 + 散落石块，呈现巴洛克残迹。
+  if (westSub === 'ruins' || westSub === 'ruinsTall') {
+    const tall = westSub === 'ruinsTall';
+    const platH = tall ? 1.7 : 0.8;
+    box(11.5, platH, 7.2, M.western, 0, platH / 2, 0, g);                 // 石砌台基
+    box(6.4, 0.32, 1.4, M.stone, 0, 0.16, 4.1, g);                       // 前台阶
+    box(5.4, 0.32, 1.2, M.stone, 0, 0.48, 3.7, g);
+    const colH = tall ? 5.2 : 4.2;
+    [-3.4, 3.4].forEach((cx) => {                                         // 两根主柱（带柱础/柱头）
+      box(0.9, 0.4, 0.9, M.stone, cx, platH + 0.2, 0, g);
+      cyl(0.34, 0.4, colH, M.western, cx, platH + 0.4 + colH / 2, 0, g, 14);
+      box(0.95, 0.4, 0.95, M.stone, cx, platH + 0.4 + colH + 0.2, 0, g);
+    });
+    // 残缺拱券：半圆环（Torus 弧段），一侧完整、一侧断裂下垂
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.34, 10, 28, Math.PI * 0.72), M.western);
+    arch.position.set(0, platH + 0.4 + colH + 0.1, 0);
+    arch.rotation.z = Math.PI * 0.14;
+    arch.castShadow = true; arch.receiveShadow = true;
+    g.add(arch);
+    // 断裂的额枋残段（错位、微倾）
+    const frag = box(2.6, 0.7, 1.1, M.western, 2.6, platH + 0.4 + colH - 0.2, 0.2, g);
+    frag.rotation.z = -0.12;
+    if (tall) {                                                           // 远瀛观：高台之上残壁 + 壁龛
+      box(8.4, 2.6, 0.8, M.western, 0, platH + 1.3, -2.6, g);
+      [-2.4, 0, 2.4].forEach((nx) => box(1.1, 1.5, 0.2, M.stoneDk, nx, platH + 1.3, -2.15, g));
+    }
+    // 散落碎石（台基上与台前）
+    for (let i = 0; i < 14; i++) {
+      const s = 0.22 + Math.random() * 0.4;
+      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), M.western);
+      const onPlat = i < 8;
+      r.position.set((Math.random() - 0.5) * (onPlat ? 9.5 : 12), onPlat ? platH + s * 0.4 : s * 0.4,
+        onPlat ? (Math.random() - 0.5) * 5.6 : 3.6 + Math.random() * 2.4);
+      r.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      r.castShadow = true; r.receiveShadow = true;
+      g.add(r);
+    }
+    g.userData.colliders = [{ cx: 0, cz: 0, w: 10.5, d: 6.4 }];
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  // #88c 观水法：石屏（雕花屏风墙）+ 前柱廊 + 台基（皇帝观水法座处）
+  if (westSub === 'screen') {
+    box(10.5, 0.7, 6.4, M.western, 0, 0.35, 0, g);
+    box(8.6, 3.6, 0.7, M.western, 0, 2.5, -1.6, g);                      // 石屏墙
+    [-2.6, 0, 2.6].forEach((px) => {                                     // 三块浮雕屏心
+      box(1.9, 2.4, 0.16, M.stoneDk, px, 2.5, -1.2, g);
+      box(1.5, 2.0, 0.1, M.western, px, 2.5, -1.1, g);
+    });
+    [-3.6, -1.2, 1.2, 3.6].forEach((cx) => {                             // 屏前四根石柱
+      cyl(0.26, 0.3, 3.4, M.stone, cx, 0.7 + 1.7, 1.4, g, 12);
+      box(0.7, 0.3, 0.7, M.stone, cx, 4.25, 1.4, g);
+    });
+    box(9.2, 0.5, 1.0, M.stone, 0, 4.5, 1.4, g);                         // 柱廊额枋
+    g.userData.colliders = [{ cx: 0, cz: 0, w: 9.6, d: 5.6 }];
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
   // 默认：tower 蓄水楼 / 普通西洋楼体块：石砌台座 + 柱廊 + 平檐
   const base = box(10, 1.2, 6, M.western, 0, 0.6, 0, g);
   const wall = box(8.6, 3.0, 4.4, M.western, 0, 2.7, 0, g);
@@ -1632,19 +1743,38 @@ export function createWesternComplex(spec = {}) {
 }
 
 /* ---------- 植被 ---------- */
+// #94 几何顶点微扰：打破完美圆锥/圆球/十二面体的规则轮廓，模拟自然树冠与山石的不规则形态。
+// 用顶点坐标+种子做确定性伪随机（几何只生成一次，不随帧变化）；indexed 几何共享顶点只处理一次，不会开裂。
+function jitterGeo(geo, amt = 0.1, seed = 1) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719 + seed * 4.13) * 43758.5453;
+    const r = (n - Math.floor(n) - 0.5) * 2; // -1..1
+    const len = Math.hypot(v.x, v.y, v.z) || 1;
+    const k = 1 + r * amt;
+    pos.setXYZ(i, v.x * k, v.y * k, v.z * k);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function makeTree(kind = 'pine', s = 1) {
   const g = new THREE.Group();
   cyl(0.16, 0.24, 1.4, M.trunk, 0, 0.7, 0, g);
   if (kind === 'willow') {
     // 垂柳：主冠 + 两侧下垂冠，合并为单 mesh，避免一个生硬尖锥
     const geos = [];
-    const addCone = (r, h, x, y, z, sy = 1) => {
-      const geo = new THREE.ConeGeometry(r, h, 8);
+    const addCone = (r, h, x, y, z, sy = 1, seed = 1) => {
+      const geo = new THREE.ConeGeometry(r, h, 9, 1);
+      jitterGeo(geo, 0.12, seed);
       geo.scale(1, sy, 1); geo.translate(x, y, z); geos.push(geo);
     };
-    addCone(1.5, 2.6, 0, 2.9, 0, 1.1);
-    addCone(1.0, 1.9, 0.75, 2.45, 0.3, 1.25);
-    addCone(1.0, 1.9, -0.75, 2.45, -0.2, 1.25);
+    addCone(1.5, 2.6, 0, 2.9, 0, 1.1, 11);
+    addCone(1.0, 1.9, 0.75, 2.45, 0.3, 1.25, 12);
+    addCone(1.0, 1.9, -0.75, 2.45, -0.2, 1.25, 13);
     const crown = new THREE.Mesh(mergeGeometries(geos, false), M.willow);
     geos.forEach((x) => x.dispose());
     g.add(crown);
@@ -1652,23 +1782,40 @@ export function makeTree(kind = 'pine', s = 1) {
     // 阔叶梧桐 / 花树：主冠 + 错落侧冠 + 顶冠，合并为单 mesh，消除单一圆球的卡通感
     const mat = kind === 'blossom' ? M.blossom : M.plane;
     const geos = [];
-    const addBall = (r, x, y, z, sy = 0.9) => {
+    const addBall = (r, x, y, z, sy = 0.9, seed = 1) => {
       const geo = new THREE.SphereGeometry(r, 10, 8);
+      jitterGeo(geo, 0.13, seed);
       geo.scale(1, sy, 1); geo.translate(x, y, z); geos.push(geo);
     };
-    addBall(1.35, 0, 2.7, 0, 0.9);
-    addBall(0.95, 0.85, 2.35, 0.25, 0.85);
-    addBall(0.9, -0.8, 2.4, -0.2, 0.85);
-    addBall(0.7, 0.1, 3.4, -0.1, 0.9);
+    addBall(1.40, 0, 2.75, 0, 0.92, 21);
+    addBall(1.00, 0.92, 2.40, 0.28, 0.86, 22);
+    addBall(0.95, -0.86, 2.45, -0.22, 0.88, 23);
+    addBall(0.72, 0.12, 3.45, -0.12, 0.92, 24);
+    addBall(0.78, 0.35, 2.55, -0.78, 0.85, 25);
+    addBall(0.70, -0.45, 2.62, 0.74, 0.85, 26);
     const crown = new THREE.Mesh(mergeGeometries(geos, false), mat);
     geos.forEach((x) => x.dispose());
     g.add(crown);
   } else {
-    // 松柏：三层塔形，更挺拔
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.25, 2.2, 7), M.pine); c1.position.y = 2.0;
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.8, 7), M.pine); c2.position.y = 3.1;
-    const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.4, 7), M.pine); c3.position.y = 4.0;
-    g.add(c1, c2, c3);
+    // 松柏：四层塔形，锥面顶点微扰 + 非均匀缩放/错层旋转，合并为单 mesh（原 3 个完美圆锥像圣诞树）
+    const geos = [];
+    const layers = [
+      { r: 1.34, h: 2.15, y: 1.95, sx: 1.00, sz: 1.00, ry: 0.0, seed: 31 },
+      { r: 1.04, h: 1.88, y: 2.98, sx: 0.96, sz: 1.05, ry: 0.42, seed: 32 },
+      { r: 0.78, h: 1.56, y: 3.88, sx: 1.05, sz: 0.95, ry: 0.88, seed: 33 },
+      { r: 0.50, h: 1.24, y: 4.66, sx: 0.95, sz: 1.04, ry: 1.30, seed: 34 }
+    ];
+    layers.forEach((L) => {
+      const geo = new THREE.ConeGeometry(L.r, L.h, 9, 1);
+      jitterGeo(geo, 0.10, L.seed);
+      geo.scale(L.sx, 1, L.sz);
+      geo.rotateY(L.ry);
+      geo.translate(0, L.y, 0);
+      geos.push(geo);
+    });
+    const crown = new THREE.Mesh(mergeGeometries(geos, false), M.pine);
+    geos.forEach((x) => x.dispose());
+    g.add(crown);
   }
   g.scale.setScalar(s);
   shadowify(g);
@@ -1677,9 +1824,11 @@ export function makeTree(kind = 'pine', s = 1) {
 }
 
 export function makeRock(s = 1) {
-  const r = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), M.rock);
-  r.scale.set(s, s * 0.7, s);
-  r.rotation.set(Math.random(), Math.random(), Math.random());
+  // #94 细分提升 + 顶点扰动，打破低模十二面体的生硬多面感；非均匀缩放让每块山石形态不同
+  const geo = jitterGeo(new THREE.DodecahedronGeometry(1, 1), 0.16, (Math.random() * 1000) | 0);
+  const r = new THREE.Mesh(geo, M.rock);
+  r.scale.set(s * (0.9 + Math.random() * 0.3), s * (0.62 + Math.random() * 0.18), s * (0.9 + Math.random() * 0.3));
+  r.rotation.set(Math.random() * 0.6, Math.random() * Math.PI, Math.random() * 0.6);
   return shadowify(r);
 }
 
@@ -1698,7 +1847,8 @@ export function makeRockBank(w, d, s = 1) {
     pts.push([-w / 2, z], [w / 2, z]);
   }
   pts.forEach(([x, z]) => {
-    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 0), M.rockBank);
+    const rGeo = jitterGeo(new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 1), 0.14, (Math.random() * 1000) | 0);
+    const r = new THREE.Mesh(rGeo, M.rockBank);
     r.scale.y = 0.6;
     r.position.set(x + (Math.random() - 0.5) * 0.4, 0.18, z + (Math.random() - 0.5) * 0.4);
     r.rotation.set(Math.random(), Math.random(), Math.random());
@@ -1745,23 +1895,23 @@ function buildNezha(g) {
     const knee = new THREE.Group();
     knee.position.set(0, -0.27, 0);
     hip.add(knee);
-    // 小腿（膝→踝，长 0.23），宽松灯笼裤脚
-    cyl(0.115, 0.1, 0.23, NEZHA_BLUE, 0, -0.115, 0, knee, 8);
+    // 小腿（膝→踝，长 0.23）；#91 裤脚收窄（底半径 0.082），露出脚踝与赤脚
+    cyl(0.11, 0.082, 0.23, NEZHA_BLUE, 0, -0.115, 0, knee, 8);
     // 脚踝节点（赤脚挂其下，俯卧时可单独旋转使脚掌平放/绷直）
     const ankle = new THREE.Group();
     ankle.position.set(0, -0.23, 0);
     knee.add(ankle);
-    // 赤脚：脚掌（前掌宽、脚跟圆，略长）
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 9), M.skin);
-    foot.scale.set(1.02, 0.5, 1.55);
-    foot.position.set(side * 0.015, -0.012, 0.055);
+    // 赤脚：脚掌（前掌宽、脚跟圆，略长），#91 略放大更醒目
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), M.skin);
+    foot.scale.set(1.05, 0.52, 1.62);
+    foot.position.set(side * 0.015, -0.014, 0.06);
     ankle.add(foot);
-    // 脚趾：前端 4 个小趾（中间两趾略大），强化“赤脚”辨识度
-    for (let i = 0; i < 4; i++) {
-      const toeR = 0.021 - Math.abs(i - 1.5) * 0.003;
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(toeR, 7, 6), M.skin);
-      toe.position.set(side * 0.015 + (i - 1.5) * 0.033, -0.024, 0.158);
-      toe.scale.set(1, 0.8, 1.3);
+    // 脚趾：前端 5 趾（中间趾略大），强化“赤脚”辨识度
+    for (let i = 0; i < 5; i++) {
+      const toeR = 0.022 - Math.abs(i - 2) * 0.0025;
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(toeR, 8, 6), M.skin);
+      toe.position.set(side * 0.015 + (i - 2) * 0.028, -0.026, 0.172);
+      toe.scale.set(1, 0.82, 1.35);
       ankle.add(toe);
     }
     hip.userData.knee = knee;
@@ -1776,19 +1926,46 @@ function buildNezha(g) {
   // 躯干：红肚兜短衣 + 黄腰边 + 胸腹黄纹
   cyl(0.17, 0.2, 0.42, NEZHA_RED, 0, 0.78, 0, body, 10);
   box(0.34, 0.08, 0.26, NEZHA_YELLOW, 0, 0.56, 0, body);           // 黄腰带
-  const crest = box(0.12, 0.14, 0.03, NEZHA_YELLOW, 0, 0.8, 0.17, body); // 胸口火莲纹
-  crest.rotation.x = -0.15;
+  // 胸口火莲纹：金色莲花徽章（中心珠 + 6 瓣），替代旧版方块（贴在圆柱弧面上远看像字母 M）
+  const crest = new THREE.Group();
+  crest.position.set(0, 0.8, 0.186);
+  const crestCore = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), NEZHA_YELLOW);
+  crestCore.scale.set(1, 1, 0.5);
+  crest.add(crestCore);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), NEZHA_YELLOW);
+    petal.scale.set(0.62, 1.35, 0.38);
+    petal.position.set(Math.sin(a) * 0.046, Math.cos(a) * 0.046, 0);
+    petal.rotation.z = -a;
+    crest.add(petal);
+  }
+  body.add(crest);
 
   // 手臂：赤肤，肩部 pivot 前后摆臂；左手腕套乾坤圈
   function makeArm(side) {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.22, 0.95, 0);
     body.add(pivot);
-    const arm = cyl(0.05, 0.06, 0.5, M.skin, 0, -0.25, 0, pivot, 8);
+    const arm = cyl(0.05, 0.062, 0.5, M.skin, 0, -0.25, 0, pivot, 8);
     arm.rotation.z = side * 0.14;
+    // #91 手掌（圆润略扁）+ 四指 + 拇指，让“手”在摆臂时清晰可见（旧版手臂末端无手）
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), M.skin);
+    palm.scale.set(0.92, 1.15, 0.62);
+    palm.position.set(0, -0.545, 0.012);
+    pivot.add(palm);
+    for (let f = 0; f < 4; f++) {
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.034, 4, 6), M.skin);
+      finger.position.set((f - 1.5) * 0.022, -0.604, 0.014);
+      pivot.add(finger);
+    }
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.028, 4, 6), M.skin);
+    thumb.position.set(side * 0.046, -0.56, 0.02);
+    thumb.rotation.z = -side * 0.7;
+    pivot.add(thumb);
     if (side === -1) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 8, 18), M.gold);
-      ring.position.set(0, -0.46, 0);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.016, 8, 18), M.gold);
+      ring.position.set(0, -0.47, 0);
       pivot.add(ring);
     }
     return pivot;
@@ -1811,61 +1988,80 @@ function buildNezha(g) {
   const TONGUE_MAT = new THREE.MeshStandardMaterial({ color: 0xe98b8b, roughness: 0.65 });
   const BLUSH_MAT = new THREE.MeshBasicMaterial({ color: 0xf39a9a, transparent: true, opacity: 0.5, depthWrite: false });
 
-  // 每只眼一个 Group（原点在眼中心），眨眼时整体纵向闭合，避免眼白/瞳孔/高光错位
+  // 每只眼一个 Group（原点在眼中心），眨眼/表情时整体缩放，避免眼白/瞳孔/高光错位
   const eyeL = new THREE.Group();
   const eyeR = new THREE.Group();
-  eyeL.position.set(-0.082, 0.028, 0.15);
-  eyeR.position.set(0.082, 0.028, 0.15);
+  eyeL.position.set(-0.074, 0.03, 0.152);
+  eyeR.position.set(0.074, 0.03, 0.152);
   head.add(eyeL, eyeR);
   [-1, 1].forEach((s) => {
     const eye = s < 0 ? eyeL : eyeR;
-    const w = new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 12), EYE_WHITE_MAT);
-    w.scale.set(1, 1.08, 0.55);
+    // #91 眼睛缩小到合理头身比（眼白半径 0.046，旧版 0.062 过大）
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), EYE_WHITE_MAT);
+    w.scale.set(1, 1.06, 0.5);
     eye.add(w);
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), IRIS_NEZHA);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.029, 14, 10), IRIS_NEZHA);
     iris.scale.set(1, 1, 0.5);
-    iris.position.set(0, -0.004, 0.032);
+    iris.position.set(0, -0.003, 0.02);
     eye.add(iris);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 8), EYE_MAT);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 8), EYE_MAT);
     pupil.scale.set(1, 1, 0.5);
-    pupil.position.set(0, -0.006, 0.047);
+    pupil.position.set(0, -0.005, 0.032);
     eye.add(pupil);
     // 双眼神光（一大一小、偏左上），让眼神灵动活泼
-    const hi1 = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), EYE_HI_MAT);
-    hi1.position.set(-0.013, 0.017, 0.058);
+    const hi1 = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), EYE_HI_MAT);
+    hi1.position.set(-0.01, 0.012, 0.04);
     eye.add(hi1);
-    const hi2 = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 4), EYE_HI_MAT);
-    hi2.position.set(0.013, -0.012, 0.059);
+    const hi2 = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 6, 4), EYE_HI_MAT);
+    hi2.position.set(0.009, -0.009, 0.041);
     eye.add(hi2);
     // 上眼线：沿眼白上缘的细弧，强化笑眼轮廓
-    const lid = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 18, Math.PI), EYE_MAT);
-    lid.position.set(0, 0.006, 0.03);
+    const lid = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.007, 6, 18, Math.PI), EYE_MAT);
+    lid.position.set(0, 0.005, 0.022);
     eye.add(lid);
   });
-  // 弯笑眉（∩ 形弧，眉尾外端略上扬，柔和亲切，替代原先上挑的凶眉）
+  // 弯笑眉（∩ 形弧，眉尾外端略上扬）；browL/browR 为 Group，供表情层驱动抬高/下压/角度
+  const browL = new THREE.Group();
+  const browR = new THREE.Group();
+  browL.position.set(-0.074, 0.108, 0.16);
+  browR.position.set(0.074, 0.108, 0.16);
+  head.add(browL, browR);
   [-1, 1].forEach((s) => {
-    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.009, 6, 14, Math.PI), EYE_MAT);
-    brow.position.set(s * 0.082, 0.112, 0.16);
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 6, 14, Math.PI), EYE_MAT);
     brow.rotation.z = s * 0.1;
-    head.add(brow);
+    (s < 0 ? browL : browR).add(brow);
   });
   // 小巧鼻子（Q 版弱化凸起）
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), M.skin);
   nose.scale.set(0.8, 1, 0.7);
   nose.position.set(0, -0.014, 0.176);
   head.add(nose);
-  // 开心大笑（笑脸强化）：明显张开的深色口腔 + 舌头 + 两端高高上扬的红唇贝塞尔管 + 嘴角笑纹
+  // 开心大笑（笑脸强化）：口腔内组（深色口腔+舌头+上排牙）随表情张合，红唇笑线固定
   const mouth = new THREE.Group();
   mouth.position.set(0, -0.058, 0.166);
   head.add(mouth);
+  const innerMouth = new THREE.Group();
+  mouth.add(innerMouth);
   const cavity = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), MOUTH_DARK);
   cavity.scale.set(1.32, 0.66, 0.34);
   cavity.position.set(0, -0.01, 0);
-  mouth.add(cavity);
+  innerMouth.add(cavity);
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), TONGUE_MAT);
   tongue.scale.set(1.32, 0.52, 0.32);
   tongue.position.set(0, -0.026, 0.012);
-  mouth.add(tongue);
+  innerMouth.add(tongue);
+  // #91 上排牙齿（露齿笑）：5 颗小白牙沿微笑弧排列，位于口腔上缘
+  const teeth = new THREE.Group();
+  teeth.position.set(0, 0.006, 0.016);
+  innerMouth.add(teeth);
+  const TOOTH_MAT = new THREE.MeshStandardMaterial({ color: 0xfffbf2, roughness: 0.32 });
+  for (let i = 0; i < 5; i++) {
+    const tx = (i - 2) * 0.0125;
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.0115, 0.013, 0.008), TOOTH_MAT);
+    tooth.position.set(tx, Math.abs(i - 2) * 0.0022, 0);
+    tooth.rotation.z = -(i - 2) * 0.06;
+    teeth.add(tooth);
+  }
   // 上扬红唇：嘴角明显高于唇中，弧度更大，一眼可见的笑容
   const smileCurve = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-0.056, 0.014, 0.02),
@@ -1913,7 +2109,7 @@ function buildNezha(g) {
   g.userData.role = 'nezha';
   // proneY：俯卧时 body 抬升高度（body 局部，按躯干半径贴地）；knee/foot 供俯卧弯膝与赤脚姿态补偿
   g.userData.proneY = 0.18;
-  g.userData.parts = { body, head, armL, armR, legL, legR, kneeL, kneeR, footL, footR, eyeL, eyeR };
+  g.userData.parts = { body, head, armL, armR, legL, legR, kneeL, kneeR, footL, footR, eyeL, eyeR, browL, browR, mouth, innerMouth, teeth };
   return shadowify(g);
 }
 
@@ -2137,24 +2333,56 @@ const ID_OVERRIDES = {
   pengdao:        { variant: 'island' },
   fanghu:         { variant: 'island' },
   haiyuekaijin:   { variant: 'island' },
-  xushuilou:      { variant: 'western', westSub: 'tower' },
-  xianfashan:     { variant: 'western', westSub: 'hill' },
-  xianfahua:      { variant: 'western', westSub: 'wall' },
-  fanghe:         { variant: 'western', westSub: 'pond' },
+  xushuilou:      { variant: 'western', westSub: 'tower', scale: 0.7 },
+  // #88c 西部西洋楼西排：谐奇趣/海晏堂 glb 为真实尺度大组团，相邻程序化建筑收尺度并由 garden.js LAYOUT_FIX 错动避让
+  wanhuazhen:     { variant: 'western', scale: 0.8 },   // 万花阵迷宫（北排）
+  yangquelong:    { variant: 'western', scale: 0.85 },   // 养雀笼（南排长廊）
+  wuzhuting:      { variant: 'western', scale: 0.8 },    // 五竹亭（北排）
+  fangwaiguan:    { variant: 'western', scale: 0.85 },   // 方外观（海晏堂正西）
+  xianfashan:     { variant: 'western', westSub: 'hill', scale: 0.7 },
+  xianfahua:      { variant: 'western', westSub: 'wall', scale: 0.8 },
+  fanghe:         { variant: 'western', westSub: 'pond', scale: 0.85 },
+  // #88c 西洋楼遗址形制：大水法残拱、远瀛观高台残壁、观水法石屏柱廊（替代完整白盒）；
+  // 缩到 0.65 并由 garden.js LAYOUT_FIX 沿南北轴拉开，避免三处遗址 AABB 叠压
+  dashuifa:       { variant: 'western', westSub: 'ruins', scale: 0.65 },
+  yuanyingguan:   { variant: 'western', westSub: 'ruinsTall', scale: 0.65 },
+  guanshuifa:     { variant: 'western', westSub: 'screen', scale: 0.65 },
   huayuanmen:     { variant: 'western', westSub: 'gate' },
   xinghuachunguan:{ variant: 'village' },
   duojiaruyun:    { variant: 'village' },
   beiyuanshancun: { variant: 'village' },
   xifengxiuse:    { variant: 'mountain' },
   wulingchunse:   { variant: 'mountain' },
-  shizilin:       { variant: 'mountain' },
+  shizilin:       { variant: 'mountain', scale: 0.65 },
   // #86a 绮春园西岸/北岸密集景点：缩开间，避免院落屋顶穿插、道路压殿身
   chunzezhai:      { bays: 3 },
   shengdongshi:    { bays: 3 },
   zhuangyanfajie:  { bays: 3 },
   tianxinshuimian: { bays: 3 },
   zhanshiyinglv:   { bays: 3 },
-  xianrenchenglu:  { bays: 3 }
+  xianrenchenglu:  { bays: 3 },
+  // #86b/#88 v2 长春园南缘与湖中岛群（官网总览单图校准 + AABB 校验：0 重叠、岛全在水中）
+  danhuaitang:    { bays: 9, scale: 0.45 }, // 澹怀堂：宫门内九楹正殿（九开间灰瓦卷棚歇山），收尺度贴南缘
+  ruyuan:         { bays: 5, scale: 0.45 }, // 如园：仿南京瞻园，正殿延清堂五间
+  jianyuan:       { bays: 4, scale: 0.26, waterside: true }, // 鉴园：极东缘贴墙狭长半岛
+  siyongzhai:     { variant: 'island', scale: 0.7 },  // 思永斋：湖西南岛（工字殿十七楹形制留 #88 细化）
+  haiyuekaijin:   { variant: 'island', scale: 0.7 },   // 海岳开襟：西湖湾圆岛
+  hanyuelou:      { bays: 3, scale: 0.4 },  // 涵月楼：西南岸临水楼阁
+  qianyuan:       { bays: 3, scale: 0.42 }, // 蒨园（茜园）：南缘单行西端
+  haoranting:     { bays: 3, scale: 0.8 }, // 浩然亭：蒨园东、澹怀西临水亭
+  // 北岸寺群（湖外半岛，#88c 按实测 AABB 缩尺度：寺庙 0.6、泽兰堂院落 0.5，避免屋顶连片穿插）
+  fahuisi:        { scale: 0.6 },
+  baoxiangsi:     { scale: 0.6 },
+  zelantang:      { scale: 0.5 },
+  // shizilin 见上方 #86a 块（variant:'mountain'），此处不重复；其 scale 在原条目补 0.65
+  // #88c 转湘帆：泽兰堂与狮子林之间的临水帆形水榭（官网寺群带）
+  zhuanxiangfan:  { variant: 'waterside', scale: 0.55 },
+  // #88 含经堂—淳化轩共用 garden.js addLakeIsland(72,-34,28,17) 大岛平台（故此处 islandBase:false，
+  // 院落由 ISLAND_HOLES 抬升 0.15 落在共享石岛台上）；玉玲珑馆/映清斋为独立水中岛，自动岛基+完整环驳岸。
+  hanjingtang:    { bays: 5, scale: 0.5 },  // 含经堂：共享大岛西部，五楹正殿
+  chunhuaxuan:    { bays: 4, scale: 0.45 },  // 淳化轩：共享大岛东部（淳化阁帖）
+  yulinglongguan: { bays: 4, scale: 0.5, islandBase: true, ringBank: true }, // 玉玲珑馆：湖东独立岛
+  yingqingzhai:   { bays: 3, scale: 0.48, islandBase: true, ringBank: true }   // 映清斋：玉玲珑东南水岛
 };
 
 export function classifyScene(scene) {
@@ -2194,8 +2422,9 @@ export function classifyScene(scene) {
   else if (/寝宫|堂/.test(cat)) bays = 5;
   else if (/书院|书屋|书斋|馆/.test(cat)) bays = 4;
   if (override.bays) bays = override.bays; // #86a ID_OVERRIDES 显式开间优先（含仅指定 bays 的密集点）
+  if (override.scale) scale = override.scale; // #86b 显式缩放（九楹正殿/小院落收尺度，避免压道路邻园）
 
-  return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, threeDeep: !!override.threeDeep, islandBase: !!override.islandBase, watersidePavilion: /亭|榭/.test(text) };
+  return { variant, bays, levels, roofMat, wallMat: M.wall, waterside, scale, westSub, threeDeep: !!override.threeDeep, islandBase: !!override.islandBase, islandW: override.islandW ?? null, islandD: override.islandD ?? null, islandCZ: override.islandCZ ?? null, islandCX: override.islandCX ?? 0, ringBank: !!override.ringBank, watersidePavilion: /亭|榭/.test(text) };
 }
 
 /* 主入口：按规格生成建筑组 */
