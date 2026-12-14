@@ -156,7 +156,7 @@ export function createGameplay(opts = {}) {
     getYaw = () => 0, onOpenPanel = () => {},
     saveKey = SAVE_KEY,
     mainQuest = MAIN_QUEST, poemTokens = POEM_TOKENS, sideQuests = SIDE_QUESTS,
-    totalScenes = 87,
+    totalScenes = (window.SCENES && window.SCENES.scenes.length) || 94,
   } = opts;
 
   const save = loadSave(saveKey);
@@ -197,7 +197,7 @@ export function createGameplay(opts = {}) {
           <div class="gp-mm-north">N</div>
         </div>
         <div class="gp-counts">
-          <span class="gp-count" id="gp-count-seal">印章 0/87</span>
+          <span class="gp-count" id="gp-count-seal">印章 0/94</span>
           <span class="gp-count" id="gp-count-talk">交谈 0</span>
           <span class="gp-count gp-count-poem" id="gp-count-poem">诗签 0/10</span>
         </div>
@@ -248,7 +248,7 @@ export function createGameplay(opts = {}) {
         <ul>
           <li><b>移动</b>：WASD / 左摇杆，Shift 奔跑（消耗体力），C 蹲下，Z 趴下，空格跳跃</li>
           <li><b>交互</b>：靠近景点、人物或摊位，按 <b>E</b>（手机点“互动”）打卡、交谈、逛摊</li>
-          <li><b>目标</b>：跟随左上任务寻访正大光明 → 九洲清晏 → 鸿慈永祜 → 海晏堂，集齐 87 景印章</li>
+          <li><b>目标</b>：跟随左上任务寻访正大光明 → 九洲清晏 → 鸿慈永祜 → 海晏堂，集齐 94 景印章</li>
           <li><b>视角</b>：拖拽画面转视角，滚轮 / 双指缩放</li>
         </ul>
         <button class="gp-intro-btn" id="gp-intro-start" type="button">开始游览</button>
@@ -395,7 +395,7 @@ export function createGameplay(opts = {}) {
       }, 450);
     }
     // 收集成就
-    [10, 30, 87].forEach((n) => {
+    [10, 30, 87, 93, 94].forEach((n) => {
       if (save.checkins.length === n) unlockAchievement('seal_' + n);
     });
   }
@@ -404,7 +404,9 @@ export function createGameplay(opts = {}) {
     main_done: { name: '寻访圆明园', desc: '走完本园寻访主线，集齐景点印章' },
     seal_10: { name: '初入园林', desc: '打卡 10 处景点' },
     seal_30: { name: '游园半百', desc: '打卡 30 处景点' },
-    seal_87: { name: '全园尽览', desc: '集齐 87 景印章' },
+    seal_87: { name: '游园大成', desc: '打卡 87 处景点' },
+    seal_93: { name: '游园近全', desc: '集齐 93 景印章（全园共 94 景）' },
+    seal_94: { name: '全园尽览', desc: '集齐全部 94 景印章' },
     talk_3: { name: '广结善缘', desc: '与 3 位园中人物交谈' },
     poem_5: { name: '诗笺半卷', desc: '收录 5 枚圆明园诗签' },
     poem_10: { name: '诗满圆明园', desc: '集齐 10 枚园中诗签' },
