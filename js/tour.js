@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=6';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=10';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=7';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=9';
-import { natureTextures } from './buildings.js?v=32';
+import { createGameplay } from './gameplay.js?v=12';
+import { natureTextures } from './buildings.js?v=36';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -840,7 +840,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight };
+window.__DEBUG = { scene, camera, controls, renderer, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
