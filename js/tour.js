@@ -9,6 +9,8 @@ import { createGameplay } from './gameplay.js?v=13';
 import { natureTextures } from './buildings.js?v=38';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=7';
+// #115 静态合批：仅合并显式静态根（岸线/松树/占位建筑/铺装），glb/草实例/NPC/野生动物/玩法件不参与
+import { mergeSceneRoots, markStatic } from './merge.js?v=1';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -359,7 +361,7 @@ lake.rotation.x = -Math.PI / 2;
 lake.position.set(-22, 0.04, 48); // 与 garden 水面 y=0.04 对齐
 scene.add(lake);
 addEllipse(-22, 48, 30, 30);
-scene.add(createShoreline(-22, 48, 34, 1, 1, { stones: 26 })); // #80 西洋楼大湖石砌驳岸+滩地+石块
+scene.add(markStatic(createShoreline(-22, 48, 34, 1, 1, { stones: 26 }))); // #80 西洋楼大湖石砌驳岸+滩地+石块（#115 静态合批）
 // #111 天气系统（晴/多云/阴/雨/雾），与昼夜叠加；HUD 由 fx.js 注入（右侧 top:52）
 const weatherTour = createWeather({ scene, camera, sun, hemi, fog: scene.fog, skyMeshes: [skyDome], waterMats: waterMatsTour });
 
@@ -408,7 +410,7 @@ while (planted < 82 && guard < 700) {
   if (nearBuilding(x, z) || inLake(x, z)) continue;
   const pine = makePine(0.75 + Math.random() * 0.85, Math.random() < 0.4);
   pine.position.set(x, 0, z);
-  scene.add(pine);
+  scene.add(markStatic(pine)); // #115 静态合批标记（树为静态，内部同材质兄弟合并）
   planted++;
 }
 
@@ -491,7 +493,7 @@ const placeholders = [
 placeholders.forEach(([id, x, z, color]) => {
   const p = makePlaceholder(color);
   p.position.set(x, 0, z);
-  scene.add(p);
+  scene.add(markStatic(p)); // #115 静态合批标记（碰撞盒已在 addBox 烘焙）
   addBox(p);
 });
 
@@ -607,7 +609,7 @@ const tourPaving = createPavingNetwork(tourPavingPoints, {
   isBlocked: (x, z) => blocked(x, z) || inLake(x, z),
   connectK: 1, pathW: 2.8, color: 0xb8b09e
 });
-scene.add(tourPaving);
+scene.add(markStatic(tourPaving)); // #115 静态合批标记（纯视觉铺装）
 
 /* #112 雨天躲雨（对齐 garden #109）：按 sceneId 缓存建筑檐下/台明可行走候选点（建筑中心外 2~8m、
    八方向邻域可行走、排除湖面），落点贴近墙根即檐下/廊下；候选为空回退开阔出生点，保证不返回非法点。 */
@@ -961,6 +963,15 @@ function animate() {
     YMY.declutterLabels({ camera, renderer, items: tourLabels, enabled: !walk.active, pad: 10, safeTop: 116, safeBottom: 54 });
   }
   postFXTour.render();
+}
+/* #115 静态合批（tour 西洋楼页）：首帧前对显式静态根按“同父同材质叶子 Mesh”合并降 draw call；
+   异步 glb（动画）/草实例/NPC/野生动物/玩法件无标记，天然不参与。?nomerge=1 一键关闭用于 A/B 与回退。 */
+if (!new URLSearchParams(location.search).has('nomerge')) {
+  try {
+    const __tourMerge = mergeSceneRoots(scene);
+    window.__DEBUG.mergeStats = __tourMerge;
+    console.info('[#115] tour static merge', JSON.stringify(__tourMerge));
+  } catch (e) { console.warn('[#115] tour merge failed, fallback to unmerged', e); }
 }
 animate();
 

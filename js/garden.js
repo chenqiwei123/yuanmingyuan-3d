@@ -10,6 +10,8 @@ import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=7';
+// #115 静态合批：仅合并显式静态根（94 景 sceneId 根 + 墙/角楼/宫门/牌坊/码头/船/桥/岸线/湖中岛），动态件不参与
+import { mergeSceneRoots, markStatic } from './merge.js?v=1';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -356,7 +358,7 @@ function water(x, z, r, sx = 1, sz = 1) {
   w.scale.set(sx, sz, 1);
   scene.add(w);
   addEllipse(x, z, r * sx * 0.92, r * sz * 0.92);
-  scene.add(createShoreline(x, z, r, sx, sz)); // #80 石砌水线+岸坡滩地+石块，清晰水陆分界
+  scene.add(markStatic(createShoreline(x, z, r, sx, sz))); // #80 石砌水线+岸坡滩地+石块，清晰水陆分界（#115 静态合批）
 }
 water(-58, -22, 19, 1.18, 1.0);    // 后湖（官网近圆湖，九洲清晏在南岸大岛；西移收紧，与福海留陆地间隔）
 water(-62, 16, 12, 1.3, 0.75);     // 前湖（#85新增：九洲清晏与正大光明之间，官网“前湖”）
@@ -399,7 +401,7 @@ function addLakeIsland(x, z, w, d, lift = 0.15) {
     });
   }
   g.position.set(x, lift, z);
-  scene.add(g);
+  scene.add(markStatic(g)); // #115 静态合批（湖中石岛平台，碰撞/地面已在下方烘焙）
   collectGroundZones(g);
   waterHoles.push({ x, z, rx: w / 2 + 0.7, rz: d / 2 + 0.7 });
   return g;
@@ -749,7 +751,7 @@ function runWall(axis, fixed, range, gates = []) {
       const w = makeWall(seg, WALL_H);
       if (axis === 'x') { w.position.set(c, 0, fixed); w.rotation.y = 0; }
       else { w.position.set(fixed, 0, c); w.rotation.y = Math.PI / 2; }
-      scene.add(w);
+      scene.add(markStatic(w)); // #115 静态合批（围墙段，纯视觉）
     }
   }
 }
@@ -768,7 +770,7 @@ function runWall(axis, fixed, range, gates = []) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const t = makeCornerTower(WALL_CORNER, WALL_H);
     t.position.set(sx * WALL_X, 0, sz * WALL_Z);
-    scene.add(t);
+    scene.add(markStatic(t)); // #115 静态合批（角楼）
   }
 })();
 // 墙外林带：环绕围墙外侧的高大乔木，遮挡空旷草地与地面边缘（纯视觉，不进碰撞）
@@ -810,7 +812,7 @@ for (const g of GATE_DEFS) {
   const gate = makeGate(g.s, M.roofY);
   gate.position.set(g.x, 0, g.z);
   gate.rotation.y = g.rot;
-  scene.add(gate);
+  scene.add(markStatic(gate)); // #115 静态合批（宫门）
   addGateLabel(g.name, g.x, g.z);
 }
 // 三园分界墙：A 长春园(北)↔绮春园(南) 东西向 z=-8（长春园宫门在 x=92）；
@@ -820,7 +822,7 @@ runWall('z', 43, [-8, 97], []);
 // 三园交界牌坊（A/B 交汇枢纽，对应官网“三园交界”节点）
 const jiaojie = makePaifang(1.7);
 jiaojie.position.set(43, 0, -8);
-scene.add(jiaojie);
+scene.add(markStatic(jiaojie)); // #115 静态合批（三园交界牌坊）
 addGateLabel('三园交界', 43, -8, 8.8);
 
 // 临水码头（木栈桥 + 游船），贴主要湖岸，呼应官网观光船线路与码头图标。
@@ -835,7 +837,7 @@ for (const d of DOCK_DEFS) {
   const dock = makeDock(d.ds);
   dock.position.set(d.x, 0, d.z);
   dock.rotation.y = d.rot;
-  scene.add(dock);
+  scene.add(markStatic(dock)); // #115 静态合批（码头栈桥）
   const boat = makeBoat(1.05);
   // 码头临水端（局部 -z）半长 2.6*ds，船停在端外约 1.7m
   const off = 2.6 * d.ds + 1.7;
@@ -843,7 +845,7 @@ for (const d of DOCK_DEFS) {
   const bz = d.z - off * Math.cos(d.rot);
   boat.position.set(bx, 0.05, bz);
   boat.rotation.y = d.rot;
-  scene.add(boat);
+  scene.add(markStatic(boat)); // #115 静态合批（游船）
   addGateLabel(d.name, d.x, d.z, 4.2);
 }
 
@@ -863,7 +865,7 @@ for (const br of BRIDGE_DEFS) {
   const bridge = makeBridge(br.len, br.ds);
   bridge.position.set(br.x, 0.02, br.z);
   bridge.rotation.y = br.rot;
-  scene.add(bridge);
+  scene.add(markStatic(bridge)); // #115 静态合批（石桥）
   addGateLabel(br.name, br.x, br.z, 3.4);
 }
 
@@ -1882,7 +1884,7 @@ window.__DEBUG = {
   quality,
   labelMeta, labels,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
-  keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
+  keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, camHitDistance,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
   setPitch: (v) => { pitch = v; },
@@ -2282,6 +2284,15 @@ function animate() {
   waterTex.offset.x = clock.elapsedTime * 0.006;
   waterTex.offset.y = Math.sin(clock.elapsedTime * 0.12) * 0.012;
   postFX.render(); // #96 A1 后处理链（Bloom/色彩分级/暗角/OutputPass）
+}
+/* #115 静态合批（首帧前）：对 94 景 sceneId 根 + 显式 markStatic 全局静态根，按“同父同材质叶子 Mesh”合并降 draw call；
+   动态根（NPC/玩家/鱼/鸟/野生动物/glb/玩法件）无标记天然不参与。?nomerge=1 一键关闭用于 A/B 与回退。 */
+if (!new URLSearchParams(location.search).has('nomerge')) {
+  try {
+    const __mergeStats = mergeSceneRoots(scene);
+    window.__DEBUG.mergeStats = __mergeStats;
+    console.info('[#115] garden static merge', JSON.stringify(__mergeStats));
+  } catch (e) { console.warn('[#115] garden merge failed, fallback to unmerged', e); }
 }
 animate();
 
