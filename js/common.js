@@ -77,7 +77,7 @@
   /* ---------- #113 世界标签屏幕空间避让 + 距离分级（对齐和平精英 POI 标记） ----------
      零额外依赖（复用 sprite 自带的 Vector3 方法，common.js 为经典脚本不 import THREE）。
      items: [{ sprite, id?, priority?(越大越优先), always?(恒显), minDist?(水平距离内收起) }]
-     规则：① 行走/隐藏模式 enabled=false 全隐；② 相机背后/屏外/父级隐藏剔除；
+     规则：① 行走/隐藏模式 enabled=false 全隐；② 相机背后/屏外/父级隐藏/左右缘半切剔除；
            ③ minDist 内近景收起（避免标签压顶遮挡建筑）；④ 屏幕矩形重叠按 优先级→距离 贪心避让；
            ⑤ 远处/过小标签轻微降透明度。返回实际显示数量。 */
   let _lbW = null, _lbN = null, _lbC = null;
@@ -127,6 +127,8 @@
       // #113 避开顶部标题/机位栏与底部提示条等 DOM HUD 安全区，防止标签压在界面文字上
       const sTop = o.safeTop || 0, sBottom = o.safeBottom || 0;
       if (rect.y0 < sTop || rect.y1 > H - sBottom) { sp.visible = false; continue; }
+      // #113 左右视口缘：标签实际矩形超出画面 >4px 即收起，避免宽标签被半切（对齐和平精英 POI 出屏处理）
+      if (sx - wPx / 2 < -4 || sx + wPx / 2 > W + 4) { sp.visible = false; continue; }
       if (sp.userData._baseOp == null && sp.material) sp.userData._baseOp = sp.material.opacity;
       cands.push({
         sp, rect, dist: distV,
