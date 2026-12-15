@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>西洋楼片区 · 精细漫游 | 圆明园数字复原</title>
   <link rel="icon" href="assets/favicon.svg" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=26" />
   <script type="importmap">
     {
       "imports": {
@@ -22,10 +22,12 @@
       <div class="sub">长春园西洋楼 · 谐奇趣 / 海晏堂为可旋转 3D 模型，其余景点为考据占位与热点标注</div>
     </div>
     <div class="spacer"></div>
-    <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
-    <button class="btn" id="btn-mode">○ 环绕观察</button>
-    <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
-    <button class="btn" onclick="location.href='index.html'">返回首页</button>
+    <div class="top-actions">
+      <button class="btn primary" id="btn-tour">▶ 自动巡游</button>
+      <button class="btn" id="btn-mode">○ 环绕观察</button>
+      <button class="btn" onclick="location.href='map.html'">全园沙盘</button>
+      <button class="btn" onclick="location.href='index.html'">返回首页</button>
+    </div>
   </div>
 
   <div class="presetbar">
@@ -55,6 +57,6 @@
 
   <script src="assets/data/scenes-data.js?v=14"></script>
   <script src="js/common.js?v=9"></script>
-  <script type="module" src="js/tour.js?v=39"></script>
+  <script type="module" src="js/tour.js?v=40"></script>
 </body>
 </html>

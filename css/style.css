@@ -36,6 +36,12 @@ html, body {
 .topbar .spacer { flex: 1; }
 .top-actions { display: flex; align-items: center; gap: 16px; pointer-events: auto; }
 
+/* 右侧固定状态胶囊（昼夜/天气/画质）占据右上角：顶栏为昼夜胶囊预留右侧空间，避免遮挡最右导航按钮 */
+body:has(#dn-time) .topbar { padding-right: 134px; }
+@media (max-width: 720px) {
+  body:has(#dn-time) .topbar { padding-right: 120px; }
+}
+
 .btn {
   pointer-events: auto;
   border: 1px solid var(--line);

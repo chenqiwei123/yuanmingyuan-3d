@@ -3,10 +3,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=13';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=8';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=8';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 import { natureTextures } from './buildings.js?v=38';
+// #111 多页对齐：与全园页同一套和平精英式画面增强层
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=6';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -330,6 +332,11 @@ const dayNight = createDayNight({
   scene, hemi, sun, fog: scene.fog, background: scene.background,
   skyMeshes: [skyDome], dayLength: 120, start: 9.5
 });
+// #111 多页对齐：PMREM 环境反射 / Bloom+色彩分级后处理 / 体积云与太阳光晕
+let envAPITour = null;
+try { envAPITour = createEnvironment(renderer, scene); } catch (e) { console.warn('tour environment 生成失败', e); }
+const postFXTour = createPostFX(renderer, scene, camera);
+const skyExtrasTour = createSkyExtras(scene, sun, dayNight);
 
 /* ---------- 地面与水面 ---------- */
 const grassTexTour = makeGrassTexture();
@@ -342,17 +349,19 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const waterTexTour = makeWaterTexture();
-waterTexTour.repeat.set(6, 6);
+// #111 真实水面 Shader（菲涅尔/波纹/深度色/太阳高光/雨涟漪/雾），与 garden 同一套；waterMatsTour 供天气驱动
+const waterMatsTour = [];
 const lake = new THREE.Mesh(
   new THREE.CircleGeometry(34, 48),
-  new THREE.MeshStandardMaterial({ color: 0x5f9faa, roughness: 0.15, metalness: 0.1, map: waterTexTour }) // #94 提亮湖蓝绿（原 0x3d6b74 偏暗），与 garden 水色协调
+  (() => { const __wm = createWaterMaterial({ shallow: 0x4f9aa6, deep: 0x1f5d72, sky: 0xbfe0ee, opacity: 0.9, sunDir: sun.position.clone().normalize() }); waterMatsTour.push(__wm.material); return __wm.material; })()
 );
 lake.rotation.x = -Math.PI / 2;
-lake.position.set(-22, 0.03, 48);
+lake.position.set(-22, 0.04, 48); // 与 garden 水面 y=0.04 对齐
 scene.add(lake);
 addEllipse(-22, 48, 30, 30);
 scene.add(createShoreline(-22, 48, 34, 1, 1, { stones: 26 })); // #80 西洋楼大湖石砌驳岸+滩地+石块
+// #111 天气系统（晴/多云/阴/雨/雾），与昼夜叠加；HUD 由 fx.js 注入（右侧 top:52）
+const weatherTour = createWeather({ scene, camera, sun, hemi, fog: scene.fog, skyMeshes: [skyDome], waterMats: waterMatsTour });
 
 /* 建筑/模型落位：植被退距参照（只作避让，不改变考据布局） */
 const buildingSpots = [
@@ -502,6 +511,9 @@ const grassFieldTour = createGrassField({
   canPlace: (x, z) => !blocked(x, z) && !nearBuilding(x, z) && !inLake(x, z) && !inShore(x, z) && !inPaving(x, z)
 });
 scene.add(grassFieldTour);
+// #111 GPU 草风动（与 garden 同一套：根部固定、叶尖摆动）
+const grassWindMatTour = (grassFieldTour.userData.chunks && grassFieldTour.userData.chunks[0]) ? grassFieldTour.userData.chunks[0].mesh.material : null;
+if (grassWindMatTour) applyGrassWind(grassWindMatTour, { amp: 0.055 });
 
 /* ---------- #67 荷塘水生植物（西洋楼湖，规模较小） ---------- */
 const tourWaterBodies = [{ x: -22, z: 48, r: 34, sx: 1, sz: 1 }];
@@ -511,6 +523,19 @@ const aquaticPlantsTour = createAquaticPlants(tourWaterBodies, {
   lotus: 10, leaf: 36, reed: 32, duck: 180, root: 3
 });
 scene.add(aquaticPlantsTour);
+
+// #111 生态小动物（蝴蝶/蜻蜓/游鸭），沿西洋楼湖岸与殿宇花丛布置
+const wildlifeTour = createWildlife({
+  waterBodies: tourWaterBodies,
+  flowerCenters: [
+    { x: -22, z: 12 }, { x: -58, z: 12 }, { x: 0, z: 6 }, { x: -34, z: -10 },
+    { x: 22, z: -18 }, { x: -52, z: -16 }, { x: -48, z: 24 }, { x: 12, z: 24 }
+  ]
+});
+scene.add(wildlifeTour.group);
+
+// #111 画质档位（自动/高/中/低）：像素比/阴影/Bloom/草密度/雨粒子，localStorage 记忆；HUD 注入右侧 top:94
+const qualityTour = createQualityManager({ renderer, scene, postFX: postFXTour, grassField: grassFieldTour, weather: weatherTour, sun });
 
 /* ---------- 西洋楼侍从 NPC（伙计 / 丫鬟，建筑外围往返走动） ---------- */
 const npcs = [];
@@ -840,7 +865,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') toggleCinema();
 });
 
-window.__DEBUG = { scene, camera, controls, renderer, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight };
+window.__DEBUG = { scene, camera, controls, renderer, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight,
+  postFX: postFXTour, weather: weatherTour, skyExtras: skyExtrasTour, wildlife: wildlifeTour, waterMats: waterMatsTour, quality: qualityTour, envAPI: envAPITour, grassWindMat: grassWindMatTour };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -849,10 +875,28 @@ function animate() {
   if (!(window.__DEBUG && window.__DEBUG.pauseNpc)) updateNpcs(dt); // #78 验收钩子：手动固定步长驱动时暂停主循环 NPC 更新
   if (walk.active) updateWalk(dt); else controls.update();
   if (gp) gp.update(dt);
-  waterTexTour.offset.x += dt * 0.012;
-  waterTexTour.offset.y += dt * 0.004;
   dayNight.update(dt); // #81 昼夜自动循环
-  renderer.render(scene, camera);
+  // #111 天气叠加 + 环境反射昼夜联动 + 水面/草风/云/生态（与 garden 同一套 fx 管线）
+  weatherTour.update(dt, { sun: sun.intensity, hemi: hemi.intensity, fogColor: scene.fog.color });
+  if (envAPITour) {
+    const __envK = THREE.MathUtils.clamp(0.62 * (1 - dayNight.night * 0.92) * (1 - weatherTour.cloud * 0.35), 0.05, 0.62);
+    envAPITour.setIntensity(__envK);
+    weatherTour.__envAcc = (weatherTour.__envAcc || 0) + dt;
+    if (weatherTour.__envAcc > 0.5) { weatherTour.__envAcc = 0; envAPITour.refresh(); }
+  }
+  postFXTour.bloom.strength = weatherTour.bloom;
+  const __wt = clock.elapsedTime;
+  for (const __wm of waterMatsTour) {
+    if (__wm.uniforms) {
+      if (__wm.uniforms.uTime) __wm.uniforms.uTime.value = __wt;
+      if (__wm.uniforms.uSunDir) __wm.uniforms.uSunDir.value.copy(sun.position).normalize();
+      if (__wm.uniforms.uDayK) __wm.uniforms.uDayK.value = 1 - dayNight.night * 0.92;
+    }
+  }
+  updateGrassWind(grassWindMatTour, __wt);
+  skyExtrasTour.update(dt, __wt, weatherTour);
+  wildlifeTour.update(dt, __wt);
+  postFXTour.render();
 }
 animate();
 
@@ -860,4 +904,5 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  postFXTour.setSize(window.innerWidth, window.innerHeight);
 });
