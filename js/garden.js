@@ -9,7 +9,7 @@ import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTextu
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
-import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife } from './fx.js?v=4';
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=5';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -887,6 +887,8 @@ scene.add(grassField);
 // #96 D1 GPU 草风动（共享材质一次注入，覆盖所有分块；与玩家穿越倒伏叠加）
 const grassWindMat = (grassField.userData.chunks && grassField.userData.chunks[0]) ? grassField.userData.chunks[0].mesh.material : null;
 if (grassWindMat) applyGrassWind(grassWindMat, { amp: 0.055 });
+// #108 画质档位（自动/高/中/低）：像素比/阴影/Bloom/草密度/雨粒子，localStorage 记忆；控制台 __DEBUG.quality
+const quality = createQualityManager({ renderer, scene, postFX, grassField, weather, sun });
 
 /* ---------- #67 荷塘水生植物（荷叶/荷花/芦苇/浮萍/莲藕，沿四湖岸线与浅水区） ---------- */
 const aquaticPlants = createAquaticPlants(waterBodies, {
@@ -1806,6 +1808,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 window.__DEBUG = {
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
+  quality,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,

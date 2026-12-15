@@ -81,10 +81,12 @@ export function createPostFX(renderer, scene, camera, opts = {}) {
     setEnabled(on) { this.enabled = !!on; },
     // q: 'high' 开辉光+强暗角；'low' 关辉光+弱暗角；'auto' 按渲染后端决定
     setQuality(q) {
+      // #108 三档：high 辉光+强暗角；medium 保留辉光+中等暗角；low 关辉光+弱暗角（软件后端 auto 落 low）
       const low = q === 'low' || (q === 'auto' && glInfo.software);
+      const med = q === 'medium';
       bloom.enabled = !low;
-      grade.uniforms.uVignette.value = low ? 0.16 : 0.30;
-      this.quality = low ? 'low' : 'high';
+      grade.uniforms.uVignette.value = low ? 0.16 : (med ? 0.24 : 0.30);
+      this.quality = low ? 'low' : (med ? 'medium' : 'high');
     },
     setSize(w, h) { composer.setSize(w, h); },
     render() { if (this.enabled) composer.render(); else renderer.render(scene, camera); }
@@ -591,5 +593,225 @@ export function createWildlife({ waterBodies = [], flowerCenters = [] } = {}) {
     group,
     update(dt, t) { for (const u of updaters) u(dt, t); },
     counts: { butterflies: BF_N, dragonflies: DF_N, ducks: DUCK_N, koi: 21 }
+  };
+}
+/* ============================================================================
+ * 8) #108 画质档位管理器（自动 / 高 / 中 / 低）
+ * 统一调度真实性能杠杆：渲染像素比、阴影贴图开关与尺寸、Bloom/暗角、
+ * 草簇实例密度（分块 InstancedMesh.count）、雨粒子绘制数量（drawRange）。
+ * 选择持久化到 localStorage；“自动”按渲染后端（软件 GL 必低）+ 核数/内存/移动端判定。
+ * 零外部资源、可在控制台 __DEBUG.quality.setLevel('low') 直接切换验收。
+ * ========================================================================== */
+export function createQualityManager({ renderer, scene, postFX, grassField, weather, sun } = {}) {
+  const STORAGE_KEY = 'ymy_quality_v1';
+  const LEVELS = [
+    { id: 'auto',   label: '自动', icon: '⚙️' },
+    { id: 'high',   label: '高',   icon: '🖥️' },
+    { id: 'medium', label: '中',   icon: '💻' },
+    { id: 'low',    label: '低',   icon: '🔋' }
+  ];
+  // 各档参数：DPR 上限 / 草簇保留比例 / 雨粒子保留比例 / 阴影
+  const CAP = { high: 1.75, medium: 1.25, low: 1.0 };
+  const GRASS_F = { high: 1.0, medium: 0.72, low: 0.45 };
+  const RAIN_F = { high: 1.0, medium: 0.7, low: 0.35 };
+  const SHADOW = {
+    high:   { on: true, size: 2048 },
+    medium: { on: true, size: 1024 },
+    low:    { on: false, size: 1024 }
+  };
+
+  // —— 自动档位判定：软件渲染后端（SwiftShader/llvmpipe/基本渲染器）直接低画质 ——
+  function detectAuto() {
+    let software = false, gpu = '';
+    try {
+      const gl = renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '' : '');
+      software = /swiftshader|llvmpipe|softpipe|microsoft basic render|software rasterizer/i.test(gpu);
+    } catch (e) { software = false; }
+    if (software) return 'low';
+    const cores = navigator.hardwareConcurrency || 4;
+    const mem = navigator.deviceMemory || 4;
+    const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ||
+      Math.min(window.innerWidth, window.innerHeight) <= 768;
+    // 核显（Iris/UHD/HD/Mali/Adreno/核显 Radeon/Apple GPU）与移动端默认中画质，
+    // 独显（NVIDIA/AMD RX/专业卡）或核数内存充足的桌面默认高画质；用户可手动覆盖并记忆。
+    const integrated = /iris|uhd graphics|hd graphics|mali|adreno|powervr|radeon graphics|radeon vega|apple gpu/i.test(gpu);
+    if (mobile || cores <= 4 || mem <= 4 || integrated) return 'medium';
+    return 'high';
+  }
+
+  let choice = 'auto';
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && LEVELS.some((l) => l.id === saved)) choice = saved;
+  } catch (e) { /* 隐私模式等场景忽略 */ }
+  let effective = choice === 'auto' ? detectAuto() : choice;
+
+  // 草簇分块：记录每块原始实例数，降密度时按比例收缩 mesh.count（updateGrass 遍历 tufts，不受影响）
+  const chunks = (grassField && grassField.userData && grassField.userData.chunks) || [];
+  chunks.forEach((ch) => {
+    const m = ch.mesh;
+    if (m && m.userData._ymBaseCount == null) m.userData._ymBaseCount = m.count;
+  });
+
+  // —— 应用档位到全部渲染杠杆 ——
+  function apply() {
+    effective = choice === 'auto' ? detectAuto() : choice;
+    const cap = CAP[effective] || 1.25;
+    // 1) 像素比 + 合成器像素比（composer 内部按 _pixelRatio 建 RT，必须同步）
+    try {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (postFX && postFX.composer) postFX.composer.setPixelRatio(renderer.getPixelRatio());
+    } catch (e) { console.warn('[quality] 像素比切换失败', e); }
+
+    // 2) 阴影：开关 + 贴图尺寸（改尺寸需释放旧 RT，three 下一帧重建）
+    try {
+      const sh = SHADOW[effective] || SHADOW.medium;
+      if (!sh.on) {
+        renderer.shadowMap.enabled = false;
+        if (sun && sun.shadow && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      } else {
+        renderer.shadowMap.enabled = true;
+        if (sun && sun.shadow && sun.shadow.mapSize.x !== sh.size) {
+          sun.shadow.mapSize.set(sh.size, sh.size);
+          if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+        }
+      }
+    } catch (e) { console.warn('[quality] 阴影切换失败', e); }
+
+    // 3) 后处理：低画质关 Bloom + 弱暗角（高/中保留辉光，强度仍由天气系统逐帧驱动）
+    if (postFX && postFX.setQuality) postFX.setQuality(effective);
+
+    // 4) 草簇密度：逐分块按比例收缩绘制实例数（空间随机顺序，收缩后仍均匀）
+    const gf = GRASS_F[effective] != null ? GRASS_F[effective] : 0.7;
+    for (const ch of chunks) {
+      const m = ch.mesh;
+      if (!m) continue;
+      const base = m.userData._ymBaseCount || m.count;
+      m.count = Math.max(1, Math.round(base * gf));
+    }
+
+    // 5) 雨粒子：drawRange 限制实际绘制数量（位置仍每帧更新，开销极小）
+    const rf = RAIN_F[effective] != null ? RAIN_F[effective] : 0.7;
+    try {
+      if (weather && weather.rain && weather.rain.geometry) {
+        const g = weather.rain.geometry;
+        g.setDrawRange(0, Math.floor(g.attributes.position.count * rf));
+      }
+      if (weather && weather.rainLines && weather.rainLines.geometry) {
+        const g = weather.rainLines.geometry;
+        g.setDrawRange(0, Math.floor(g.attributes.position.count * rf));
+      }
+    } catch (e) { /* 雨未初始化时忽略 */ }
+
+    updateUI();
+  }
+
+  function setLevel(id) {
+    if (!LEVELS.some((l) => l.id === id)) return;
+    choice = id;
+    try { localStorage.setItem(STORAGE_KEY, id); } catch (e) { /* 忽略持久化失败 */ }
+    apply();
+  }
+
+  // —— 实时 FPS（独立 rAF，仅用于档位反馈；标签页隐藏时浏览器自动暂停）——
+  let fps = 0, frames = 0, lastFpsT = performance.now();
+  function fpsLoop() {
+    frames++;
+    const now = performance.now();
+    if (now - lastFpsT >= 500) {
+      fps = Math.round((frames * 1000) / (now - lastFpsT));
+      frames = 0; lastFpsT = now;
+      const el = document.getElementById('ymy-q-fps');
+      if (el) el.textContent = fps + ' FPS';
+    }
+    requestAnimationFrame(fpsLoop);
+  }
+
+  // —— UI（右上栈第三颗，位于天气控件下方；z 略低于天气，天气面板展开时自然覆盖）——
+  let wrap = document.getElementById('ymy-quality-wrap');
+  if (!wrap) {
+    wrap = document.createElement('div');
+    wrap.id = 'ymy-quality-wrap';
+    wrap.style.cssText = 'position:fixed;top:94px;right:10px;z-index:99997;font-family:"Microsoft YaHei",sans-serif;user-select:none;pointer-events:none;';
+    const pill = document.createElement('div');
+    pill.id = 'ymy-q-pill';
+    pill.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(20,24,32,.72);color:#f0e6cf;border:1px solid rgba(201,163,92,.6);cursor:pointer;font-size:13px;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:auto;';
+    pill.innerHTML = '<span id="ymy-q-ico">⚙️</span><span id="ymy-q-label">画质 自动</span><span id="ymy-q-eff" style="opacity:.62;font-size:11px;"></span><span id="ymy-q-fps" style="opacity:.72;font-size:12px;margin-left:2px;"></span>';
+    const panel = document.createElement('div');
+    panel.id = 'ymy-q-panel';
+    panel.style.cssText = 'display:none;margin-top:8px;padding:10px;border-radius:12px;background:rgba(20,24,32,.88);border:1px solid rgba(201,163,92,.5);backdrop-filter:blur(6px);min-width:172px;pointer-events:auto;';
+    const btns = {};
+    LEVELS.forEach((lv) => {
+      const b = document.createElement('button');
+      b.dataset.level = lv.id;
+      b.textContent = lv.icon + ' ' + lv.label;
+      b.style.cssText = 'padding:6px 0;border-radius:8px;border:1px solid rgba(201,163,92,.5);background:rgba(201,163,92,.16);color:#f0e6cf;cursor:pointer;font-size:13px;width:100%;margin-bottom:6px;';
+      b.onclick = (e) => { e.stopPropagation(); setLevel(lv.id); };
+      panel.appendChild(b); btns[lv.id] = b;
+    });
+    const hint = document.createElement('div');
+    hint.style.cssText = 'font-size:11px;line-height:1.5;opacity:.66;margin-top:2px;';
+    hint.textContent = '自动按设备性能选择，设置会被记住';
+    panel.appendChild(hint);
+    pill.onclick = (e) => {
+      e.stopPropagation();
+      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    };
+    wrap.appendChild(pill); wrap.appendChild(panel);
+    document.body.appendChild(wrap);
+    wrap._btns = btns;
+  }
+
+  function updateUI() {
+    const ico = document.getElementById('ymy-q-ico');
+    const label = document.getElementById('ymy-q-label');
+    const eff = document.getElementById('ymy-q-eff');
+    const panel = document.getElementById('ymy-q-panel');
+    if (ico) ico.textContent = (LEVELS.find((l) => l.id === choice) || LEVELS[0]).icon;
+    if (label) label.textContent = '画质 ' + (LEVELS.find((l) => l.id === choice) || LEVELS[0]).label;
+    if (eff) eff.textContent = choice === 'auto' ? '· ' + ({ high: '高', medium: '中', low: '低' }[effective] || effective) : '';
+    if (panel && wrap._btns) {
+      Object.entries(wrap._btns).forEach(([id, b]) => {
+        b.style.background = id === choice ? 'rgba(201,163,92,.42)' : 'rgba(201,163,92,.16)';
+      });
+    }
+  }
+
+  // —— 场景复杂度统计（供报告/调试；composer 末 pass 后 renderer.info 只反映全屏四边形，故遍历场景）——
+  function stats() {
+    let meshes = 0, instanced = 0, instances = 0, tris = 0;
+    try {
+      scene.traverse((o) => {
+        const g = o.geometry;
+        const tri = g ? (g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0)) : 0;
+        if (o.isInstancedMesh) { instanced++; instances += o.count; tris += tri * o.count; }
+        else if (o.isMesh) { meshes++; tris += tri; }
+      });
+    } catch (e) { /* ignore */ }
+    return {
+      choice, effective, fps,
+      pixelRatio: renderer.getPixelRatio(),
+      shadowEnabled: renderer.shadowMap.enabled,
+      shadowSize: sun && sun.shadow ? sun.shadow.mapSize.x : null,
+      postFXQuality: postFX ? postFX.quality : null,
+      bloomEnabled: postFX && postFX.bloom ? postFX.bloom.enabled : null,
+      grassChunks: chunks.length,
+      grassInstances: chunks.reduce((s, c) => s + (c.mesh ? c.mesh.count : 0), 0),
+      rainDraw: weather && weather.rain ? weather.rain.geometry.drawRange.count : null,
+      rainLineDraw: weather && weather.rainLines ? weather.rainLines.geometry.drawRange.count : null,
+      meshes, instancedMeshes: instanced, instances, triangles: Math.round(tris)
+    };
+  }
+
+  apply();
+  requestAnimationFrame(fpsLoop);
+  return {
+    setLevel, apply, stats,
+    get level() { return choice; },
+    get effectiveLevel() { return effective; },
+    ui: wrap
   };
 }
