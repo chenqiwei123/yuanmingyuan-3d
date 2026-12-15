@@ -462,14 +462,19 @@ export function createWaterMaterial(opts = {}) {
         col += uSunColor * spec * (0.9 + uWet*0.6);
         float rip = 0.0;
         if (uRain > 0.01) {
-          vec2 g = floor(vWorld.xz*1.4);
-          float h = fract(sin(dot(g, vec2(12.9898,78.233)))*43758.5453);
-          float phase = fract(uTime*0.9 + h);
-          vec2 c = (fract(vWorld.xz*1.4)-0.5);
+          // #112 雨涟漪写实化：放大网格、每格按哈希随机激活(约四成)、双环扩散、降低亮度，消除满屏均匀白圈
+          vec2 g = floor(vWorld.xz*0.85);
+          float h1 = fract(sin(dot(g, vec2(12.9898,78.233)))*43758.5453);
+          float h2 = fract(sin(dot(g, vec2(39.346,11.135)))*24634.6345);
+          float rippleOn = step(0.60, h1);
+          float phase = fract(uTime*(0.72 + h2*0.55) + h2);
+          vec2 c = (fract(vWorld.xz*0.85)-0.5);
           float d = length(c);
-          rip = smoothstep(0.06,0.0,abs(d - phase*0.42)) * (1.0-phase) * uRain;
+          float ring1 = smoothstep(0.050,0.0,abs(d - phase*0.30));
+          float ring2 = smoothstep(0.032,0.0,abs(d - phase*0.17)) * 0.55;
+          rip = (ring1 + ring2) * (1.0-phase) * rippleOn * uRain;
         }
-        col += vec3(0.75,0.88,0.95) * rip * 0.5;
+        col += vec3(0.72,0.86,0.94) * rip * 0.30;
         col = mix(col, col*1.08 + vec3(0.02), uWet*0.4);
         // 昼夜联动：夜间水面压成深蓝暗调，避免湖面在夜景中发白
         col *= mix(vec3(0.10, 0.16, 0.26), vec3(1.0), uDayK);
@@ -492,7 +497,15 @@ export function createWildlife({ waterBodies = [], flowerCenters = [] } = {}) {
 
   // —— 蝴蝶 ——
   const butterflies = [];
-  const wingGeo = new THREE.CircleGeometry(0.16, 10);
+  // #112 蝶翼改用前翅+后翅一体的蝶形轮廓(根在原点、向 +X 展开)，替代两个圆片近看像爱心
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0.0, 0.03);
+  wingShape.bezierCurveTo(0.05, 0.17, 0.19, 0.23, 0.29, 0.15);
+  wingShape.bezierCurveTo(0.34, 0.09, 0.29, 0.0, 0.20, -0.02);
+  wingShape.bezierCurveTo(0.23, -0.10, 0.17, -0.19, 0.08, -0.16);
+  wingShape.bezierCurveTo(0.03, -0.13, 0.0, -0.06, 0.0, 0.03);
+  const wingGeo = new THREE.ShapeGeometry(wingShape, 10);
+  wingGeo.scale(0.92, 0.92, 0.92);
   const wingMats = [
     new THREE.MeshStandardMaterial({ color: 0xf2a63b, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x3a1c00, emissiveIntensity: 0.25 }),
     new THREE.MeshStandardMaterial({ color: 0xe86a9c, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x3a0018, emissiveIntensity: 0.25 }),
@@ -505,12 +518,21 @@ export function createWildlife({ waterBodies = [], flowerCenters = [] } = {}) {
     const g = new THREE.Group();
     const mat = wingMats[i % wingMats.length];
     const wl = new THREE.Group(), wr = new THREE.Group();
-    const l = new THREE.Mesh(wingGeo, mat); l.scale.set(1, 0.7, 1); l.position.x = -0.13;
-    const r = new THREE.Mesh(wingGeo, mat); r.scale.set(1, 0.7, 1); r.position.x = 0.13;
-    wl.add(l); wr.add(r);
+    const r = new THREE.Mesh(wingGeo, mat);              // 右翅向 +X 展开
+    const l = new THREE.Mesh(wingGeo, mat); l.scale.x = -1; // 左翅镜像
+    wr.add(r); wl.add(l);
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.12, 4, 6), new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.8 }));
     body.rotation.x = Math.PI / 2;
     g.add(wl, wr, body);
+    // 触角：头部(+Z)向前上方伸出两根细须
+    const antMat = new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.8 });
+    for (const sx of [-1, 1]) {
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.13, 5), antMat);
+      ant.position.set(sx * 0.02, 0.05, 0.10);
+      ant.rotation.x = Math.PI / 2.4;
+      ant.rotation.z = sx * 0.35;
+      g.add(ant);
+    }
     g.scale.setScalar(0.9 + Math.random() * 0.5);
     group.add(g);
     butterflies.push({ g, wl, wr, cx: c.x + (Math.random() - 0.5) * 8, cz: c.z + (Math.random() - 0.5) * 8, r: 1.2 + Math.random() * 2.2, y: 0.7 + Math.random() * 1.1, a: Math.random() * 6.28, sp: 0.5 + Math.random() * 0.6, ph: Math.random() * 6.28 });

@@ -8,7 +8,7 @@ import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 import { natureTextures } from './buildings.js?v=38';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
-import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=6';
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=7';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -608,6 +608,40 @@ const tourPaving = createPavingNetwork(tourPavingPoints, {
   connectK: 1, pathW: 2.8, color: 0xb8b09e
 });
 scene.add(tourPaving);
+
+/* #112 雨天躲雨（对齐 garden #109）：按 sceneId 缓存建筑檐下/台明可行走候选点（建筑中心外 2~8m、
+   八方向邻域可行走、排除湖面），落点贴近墙根即檐下/廊下；候选为空回退开阔出生点，保证不返回非法点。 */
+const tourShelterCache = new Map();
+function tourShelterRing(n) {
+  if (tourShelterCache.has(n.sceneId)) return tourShelterCache.get(n.sceneId);
+  const h = n.home, arr = [];
+  for (let rad = 2.0; rad <= 8.0; rad += 0.8) {
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + rad * 0.31;
+      const x = h.x + Math.cos(a) * rad, z = h.z + Math.sin(a) * rad;
+      if (blocked(x, z) || inLake(x, z)) continue;
+      let clear = true;
+      for (let q = 0; q < 8; q++) {
+        const aa = (q / 8) * Math.PI * 2;
+        if (blocked(x + Math.cos(aa) * 0.9, z + Math.sin(aa) * 0.9)) { clear = false; break; }
+      }
+      if (clear) arr.push({ x, z, rad });
+    }
+  }
+  tourShelterCache.set(n.sceneId, arr);
+  return arr;
+}
+function pickTourShelter(n) {
+  const p = n.g.position;
+  let best = null, bs = Infinity;
+  for (const c of tourShelterRing(n)) {
+    const d = Math.hypot(c.x - p.x, c.z - p.z);
+    const score = d + c.rad * 0.8;
+    if (score < bs) { bs = score; best = c; }
+  }
+  if (best) return { x: best.x, z: best.z };
+  return pickTourNpc(n.home);
+}
 function updateNpcs(dt) {
   for (const n of npcs) {
     n.t += dt;
@@ -629,6 +663,28 @@ function updateNpcs(dt) {
         n.stuck = 0;
         if (n.route && n.route.length) n.target = nextTourWaypoint(n);
       }
+    }
+    // #112 雨天躲雨（对齐 garden #109）：雨势明显(>0.55 迟滞)时就近到所属建筑檐下/台明，到点拢袖缩身(shelter)；雨停恢复巡逻
+    const rainAmtT = (weatherTour && typeof weatherTour.rainLevel === 'number') ? weatherTour.rainLevel : 0;
+    const wantShelterT = rainAmtT > 0.55;
+    if (wantShelterT && !n._shelter) n._shelter = pickTourShelter(n);
+    if (!wantShelterT && n._shelter) { n._shelter = null; n.state = 'idle'; n.wait = 0.5 + Math.random() * 0.9; }
+    if (n._shelter) {
+      const s = n._shelter;
+      if (blocked(s.x, s.z) || inLake(s.x, s.z)) { n._shelter = null; n.pose = 'stand'; }
+      else {
+        const sdx = s.x - p.x, sdz = s.z - p.z, sdist = Math.hypot(sdx, sdz);
+        if (sdist > 0.55) {
+          n.pose = 'walk';
+          const movedS = moveNpc(n, (sdx / sdist) * n.speed * 1.25, (sdz / sdist) * n.speed * 1.25, dt, isB);
+          if (movedS) n.g.rotation.y = Math.atan2(sdx, sdz);
+        } else {
+          n.pose = 'shelter';
+          n.g.rotation.y = Math.atan2(n.home.x - p.x, n.home.z - p.z);
+        }
+      }
+      animatePerson(n.g, n.pose, n.t);
+      continue;
     }
     const dx = n.target.x - p.x;
     const dz = n.target.z - p.z;
@@ -657,6 +713,7 @@ function updateNpcs(dt) {
    1) 身处盒内/湖面的 NPC 用 14m 大半径螺旋救出（海晏堂盒半宽可达 6.5m，4.5m 逃不出深处）；
    2) 路线任一航点落入新碰撞盒/湖面，则按当前 home 重建闭合环线并重设最近航点。幂等。 */
 function reconcileTourNpcs() {
+  tourShelterCache.clear(); // #112 glb 碰撞盒异步到位后重建檐下候选点
   if (!npcs || !npcs.length) return;
   const isBlocked = (x, z) => blocked(x, z) || inLake(x, z);
   for (const n of npcs) {

@@ -9,7 +9,7 @@ import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTextu
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
-import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=6';
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=7';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
