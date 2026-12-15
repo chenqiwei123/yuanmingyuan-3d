@@ -586,31 +586,98 @@ function makePodTopTexture() {
   return t;
 }
 const POD_TOP_TEX = makePodTopTexture();
-// 芦苇丛：多根直立茎 + 顶部穗，顶点色
+// 芦苇丛（#110 写实重做）：多根细茎 + 剑形长叶 + 香蒲绒棒/芦苇穗，顶点色。
+// 旧版仅“光茎 + 棕色圆柱”，近看像火柴棍插香肠；新版按真实香蒲/芦苇形态补齐叶片、
+// 圆润绒质蒲棒（深巧克力棕 + 顶端细茎尖）与枯金黄芦苇穗，混合生长更自然。
 function makeReedGeometry() {
   const geos = [];
-  const stemC = new THREE.Color(0x8a9a4a), headC = new THREE.Color(0x8a6a3a);
-  for (let i = 0; i < 7; i++) {
-    const h = 0.7 + Math.random() * 0.55;
-    const a = Math.random() * Math.PI * 2, r = Math.random() * 0.13;
-    const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
-    const stem = new THREE.CylinderGeometry(0.012, 0.02, h, 5);
-    stem.translate(ox, h / 2, oz);
-    paintVertexColor(stem, stemC);
-    geos.push(stem);
-    const head = new THREE.CylinderGeometry(0.024, 0.034, 0.17, 6);
-    head.translate(ox, h + 0.06, oz);
-    paintVertexColor(head, headC);
-    geos.push(head);
+  const stemA = new THREE.Color(0x7c8f42), stemB = new THREE.Color(0x8fa24e);
+  const leafA = new THREE.Color(0x5d7c31), leafB = new THREE.Color(0x71913c);
+  const spikeA = new THREE.Color(0x6a4322), spikeB = new THREE.Color(0x7d522b); // 香蒲绒棒
+  const plumeA = new THREE.Color(0xbda672), plumeB = new THREE.Color(0xa38a58); // 芦苇穗（成熟枯金黄，略压暗避免纸感）
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(),
+        V = new THREE.Vector3(), AX = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+  const add = (geo, color, mat4) => {
+    paintVertexColor(geo, color);
+    if (mat4) geo.applyMatrix4(mat4);
+    geos.push(geo);
+  };
+  // 茎 + 顶穗（约 55% 香蒲棒 / 45% 芦苇穗）
+  const N = 9;
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const rr = Math.random() * 0.16;
+    const ox = Math.cos(a) * rr, oz = Math.sin(a) * rr;
+    const h = 1.02 + Math.random() * 0.62;
+    const td = Math.random() * Math.PI * 2;                 // 倾斜方向
+    const tilt = (Math.random() - 0.5) * 0.20;
+    AX.set(-Math.sin(td), 0, Math.cos(td));
+    Q.setFromAxisAngle(AX, tilt);
+    M.compose(V.set(ox, 0, oz), Q, ONE);
+    const stem = new THREE.CylinderGeometry(0.010, 0.020, h, 5, 1);
+    stem.translate(0, h / 2, 0);
+    add(stem, i % 2 ? stemA : stemB, M);
+    if (Math.random() < 0.78) {
+      // 香蒲（蒲棒）：细长圆润绒质胶囊 + 顶端细茎尖
+      const sh = 0.19 + Math.random() * 0.07;
+      const sr = 0.040 + Math.random() * 0.012;
+      const spike = new THREE.CapsuleGeometry(sr, sh, 4, 8);
+      spike.translate(0, h + sh / 2 + sr * 0.5, 0);
+      add(spike, Math.random() < 0.5 ? spikeA : spikeB, M);
+      const tip = new THREE.CylinderGeometry(0.005, 0.008, 0.10, 4);
+      tip.translate(0, h + sh + sr + 0.05, 0);
+      add(tip, stemA, M);
+    } else {
+      // 芦苇穗（#110c 羽状圆锥花序）：弃用实心锥面（近看像纸折箭头/冰淇淋筒），
+      // 改为细穗轴 + 24 枚放射状细枝，枝长下长上短，形成蓬松、不规则的羽状穗轮廓。
+      const L = 0.34 + Math.random() * 0.14;
+      const baseY = h - 0.02;
+      const rachis = new THREE.CylinderGeometry(0.005, 0.008, L, 4, 1);
+      rachis.translate(0, baseY + L / 2, 0);
+      add(rachis, plumeB, M);
+      const K = 24;
+      for (let k = 0; k < K; k++) {
+        const tt = k / (K - 1);
+        const yy = baseY + tt * L;
+        const ang = k * 2.399963 + (Math.random() - 0.5) * 0.5;
+        const bl = (0.135 * (1 - tt * 0.7)) * (0.75 + Math.random() * 0.5);
+        const br = new THREE.ConeGeometry(0.006 + Math.random() * 0.004, bl, 4, 1);
+        br.translate(0, bl / 2, 0);
+        const el = 0.72 + Math.random() * 0.5;
+        AX.set(-Math.sin(ang), 0, Math.cos(ang));
+        Q.setFromAxisAngle(AX, el);
+        br.applyQuaternion(Q);
+        br.translate(Math.cos(ang) * 0.008, yy, Math.sin(ang) * 0.008);
+        add(br, Math.random() < 0.5 ? plumeA : plumeB, M);
+      }
+      const plumeTip = new THREE.ConeGeometry(0.008, 0.07, 4, 1);
+      plumeTip.translate(0, baseY + L + 0.035, 0);
+      add(plumeTip, plumeA, M);
+    }
   }
-  const m = mergeGeometries(geos, false);
+  // 剑形长叶（香蒲叶）：基部抽出、向外弯垂；压扁的四棱锥模拟扁平叶片
+  const leaves = 10;
+  for (let b = 0; b < leaves; b++) {
+    const ang = (b / leaves) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
+    const len = 0.78 + Math.random() * 0.62;
+    const w = 0.045 + Math.random() * 0.022;
+    const blade = new THREE.ConeGeometry(w, len, 4, 1);
+    blade.scale(1, 1, 0.16);
+    blade.translate(0, len / 2, 0);
+    const tilt = 0.22 + Math.random() * 0.52;
+    AX.set(-Math.sin(ang), 0, Math.cos(ang));
+    Q.setFromAxisAngle(AX, tilt);
+    M.compose(V.set((Math.random() - 0.5) * 0.12, 0, (Math.random() - 0.5) * 0.12), Q, ONE);
+    add(blade, Math.random() < 0.5 ? leafA : leafB, M);
+  }
+  const merged = mergeGeometries(geos, false);
   geos.forEach((g) => g.dispose());
-  return m;
+  return merged;
 }
 // 莲藕：四段横放藕节 + 节环，浅黄褐
 function makeLotusRootGeometry() {
   const geos = [];
-  const c1 = new THREE.Color(0xd8c08a), c2 = new THREE.Color(0xcbb27a), nodeC = new THREE.Color(0xb89a62);
+  const c1 = new THREE.Color(0xb39a68), c2 = new THREE.Color(0x9c8254), nodeC = new THREE.Color(0x7d653c);
   const n = 4;
   for (let i = 0; i < n; i++) {
     const seg = new THREE.CylinderGeometry(0.075, 0.075, 0.17, 8);
@@ -757,17 +824,43 @@ export function createAquaticPlants(waterBodies, {
   budMesh.userData.kind = 'lotusBud'; // #92 验收标记
   group.add(budStemMesh, budMesh);
 
-  /* —— 芦苇（岸线浅水） —— */
+  /* —— 芦苇（岸线浅水；#110 写实穗/叶 + GPU 风动，根部固定、穗尖轻摆） —— */
   const reedGeo = makeReedGeometry();
   const reedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  reedMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    shader.uniforms.uWindAmp = { value: 0.10 };
+    shader.vertexShader = 'uniform float uTime; uniform float uWindAmp;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       #ifdef USE_INSTANCING
+         vec3 rPos = (modelMatrix * instanceMatrix[3]).xyz;
+       #else
+         vec3 rPos = vec3(0.0);
+       #endif
+       float rh = clamp(position.y / 1.75, 0.0, 1.0);
+       float rph = rPos.x * 0.31 + rPos.z * 0.23;
+       float rsway = sin(uTime * 1.5 + rph) * 0.62 + sin(uTime * 2.6 + rph * 1.6) * 0.38;
+       transformed.x += rsway * uWindAmp * rh * rh;
+       transformed.z += cos(uTime * 1.2 + rph * 0.8) * uWindAmp * 0.72 * rh * rh;`
+    );
+    reedMat.userData.shader = shader;
+  };
+  reedMat.customProgramCacheKey = () => 'reedWind_v1';
   const reedMesh = new THREE.InstancedMesh(reedGeo, reedMat, waterBodies.length * reed);
   fillInstances(reedMesh, waterBodies.length * reed, () => {
     const wb = waterBodies[(Math.random() * waterBodies.length) | 0];
     const p = point(wb, wb.r * 0.9, wb.r * 1.08);
     if (!valid(p.x, p.z, 0.6)) return null;
-    return { x: p.x, y: 0.02, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.8 + Math.random() * 0.7 };
+    return { x: p.x, y: 0.02, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.75 + Math.random() * 0.5 };
   });
   reedMesh.receiveShadow = true;
+  // 自更新风动时间：该实例网格每帧渲染时刷新 uTime，garden/tour 两页无需额外接线
+  reedMesh.onBeforeRender = () => {
+    const sh = reedMat.userData.shader;
+    if (sh) sh.uniforms.uTime.value = performance.now() * 0.001;
+  };
   group.add(reedMesh);
 
   /* —— 莲藕（浅滩半埋，横放藕节） —— */
@@ -776,10 +869,12 @@ export function createAquaticPlants(waterBodies, {
   const rootMesh = new THREE.InstancedMesh(rootGeo, rootMat, waterBodies.length * root);
   fillInstances(rootMesh, waterBodies.length * root, () => {
     const wb = waterBodies[(Math.random() * waterBodies.length) | 0];
-    const p = point(wb, wb.r * 0.92, wb.r * 1.02);
+    const p = point(wb, wb.r * 0.84, wb.r * 0.94);
     if (!valid(p.x, p.z, 0.5)) return null;
-    return { x: p.x, y: 0.0, z: p.z, ry: Math.random() * Math.PI * 2, s: 0.8 + Math.random() * 0.5 };
+    return { x: p.x, y: -0.055, z: p.z, ry: Math.random() * Math.PI * 2,
+      rx: (Math.random() - 0.5) * 0.18, rz: (Math.random() - 0.5) * 0.28, s: 0.8 + Math.random() * 0.5 };
   });
+  rootMesh.receiveShadow = true;
   group.add(rootMesh);
 
   return group;

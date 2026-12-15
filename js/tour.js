@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=13';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=7';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=8';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 import { natureTextures } from './buildings.js?v=38';
@@ -508,7 +508,7 @@ const tourWaterBodies = [{ x: -22, z: 48, r: 34, sx: 1, sz: 1 }];
 const aquaticPlantsTour = createAquaticPlants(tourWaterBodies, {
   inHole: null,
   nearBuilding: (x, z) => nearBuilding(x, z),
-  lotus: 10, leaf: 36, reed: 24, duck: 180, root: 3
+  lotus: 10, leaf: 36, reed: 32, duck: 180, root: 3
 });
 scene.add(aquaticPlantsTour);
 
