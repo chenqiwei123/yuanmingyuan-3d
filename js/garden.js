@@ -4,12 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=38';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=12';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=13';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=7';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=13';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
-import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=5';
+import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=6';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -1016,6 +1016,46 @@ function unstickNpc(n) {
   return rescueNpc(n, (x, z) => blocked(x, z) || inWater(x, z), 4.5);
 }
 
+/* #109 雨天躲雨：同一景点建筑共享一圈“檐下/台明可行走候选点”（按 sceneId 缓存，
+   只在首次下雨时计算一次）。候选点取建筑中心外 2~8m、八方向邻域均可行走，
+   且排除水面；blocked 已含 PLAYER_R 膨胀并放行台基/岛基，故落点贴近墙根即檐下/廊下。 */
+const shelterRingCache = new Map();
+function shelterRing(n) {
+  if (shelterRingCache.has(n.sceneId)) return shelterRingCache.get(n.sceneId);
+  const h = n.home, arr = [];
+  for (let rad = 2.0; rad <= 8.0; rad += 0.8) {
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + rad * 0.31;
+      const x = h.X + Math.cos(a) * rad, z = h.Z + Math.sin(a) * rad;
+      if (blocked(x, z) || inWater(x, z)) continue;
+      let clear = true;
+      for (let q = 0; q < 8; q++) {
+        const aa = (q / 8) * Math.PI * 2;
+        if (blocked(x + Math.cos(aa) * 0.9, z + Math.sin(aa) * 0.9)) { clear = false; break; }
+      }
+      if (clear) arr.push({ X: x, Z: z, rad });
+    }
+  }
+  shelterRingCache.set(n.sceneId, arr);
+  return arr;
+}
+/* 为单个 NPC 选躲雨落点：兼顾“离当前位置近”和“贴近建筑檐下”；
+   候选为空（临水/密集院落）时回退到其锚点或开阔出生点，保证永不返回非法点。 */
+function pickShelterPoint(n) {
+  const p = n.g.position;
+  let best = null, bs = Infinity;
+  for (const c of shelterRing(n)) {
+    const d = Math.hypot(c.X - p.x, c.Z - p.z);
+    const score = d + c.rad * 0.8;
+    if (score < bs) { bs = score; best = c; }
+  }
+  if (best) return { X: best.X, Z: best.Z };
+  if (n.anchor && !blocked(n.anchor.X, n.anchor.Z) && !inWater(n.anchor.X, n.anchor.Z)) {
+    return { X: n.anchor.X, Z: n.anchor.Z };
+  }
+  return pickOpenSpawn(n.home, n.roam || 4.5);
+}
+
 /* #78 glb 精模碰撞盒异步加入后的校正（对齐 tour）：
    1) 身处新盒/水面的 NPC 用渐进脱困（近距小挪、远距跨帧走出，不做单帧大跳）；
    2) 路线任一航点落入新碰撞盒/水面，则围绕开阔出生点重建闭合环线并重设最近航点。幂等。 */
@@ -1188,6 +1228,7 @@ function updateBubbles(dt) {
 /* NPC 行为树主循环 */
 function updateNpcs(dt) {
   const px = playerState.pos.x, pz = playerState.pos.z;
+  const rainAmt = (weather && typeof weather.rainLevel === 'number') ? weather.rainLevel : 0; // #109
   for (const n of npcs) {
     n.t += dt;
     const p = n.g.position;
@@ -1215,7 +1256,35 @@ function updateNpcs(dt) {
     n.lookAtPlayer = dPlayer < 5.5;
     const yieldToPlayer = dPlayer < 1.7;
 
-    if (n.behavior === 'guard') {
+    // #109 雨天躲雨：雨势明显（>0.55，迟滞阈值避免临界抖动）时，非侍卫 NPC 就近到所属
+    // 建筑檐下/台明避雨；雨停后清除躲雨状态并回到常规行为。侍卫在岗不动（锚点本就在檐下）。
+    const wantShelter = rainAmt > 0.55 && n.behavior !== 'guard';
+    if (wantShelter && !n._shelter) n._shelter = pickShelterPoint(n);
+    if (!wantShelter && n._shelter) {
+      n._shelter = null;
+      n.state = 'idle'; n.wait = 0.5 + Math.random() * 0.9;
+    }
+
+    if (n._shelter) {
+      // 檐下避雨：快步前往落点，到点拢袖缩身伫立（shelter 姿态），面向所属建筑
+      const s = n._shelter;
+      if (blocked(s.X, s.Z) || inWater(s.X, s.Z)) {
+        n._shelter = null; n.pose = 'stand'; // 落点因异步 glb 碰撞盒失效：下帧重选
+      } else {
+        const sdx = s.X - p.x, sdz = s.Z - p.z, sdist = Math.hypot(sdx, sdz);
+        if (sdist > 0.55) {
+          n.pose = 'walk';
+          if (!yieldToPlayer) {
+            if (npcMove(n, sdx / sdist * n.speed * 1.25, sdz / sdist * n.speed * 1.25, dt)) {
+              n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(sdx, sdz), 12, dt);
+            }
+          } else { n.pose = 'stand'; }
+        } else {
+          n.pose = 'shelter';
+          n.g.rotation.y = dampAngle(n.g.rotation.y, Math.atan2(n.home.X - p.x, n.home.Z - p.z), 5, dt);
+        }
+      }
+    } else if (n.behavior === 'guard') {
       // 站岗：固定锚点，玩家靠近时转身注视
       n.pose = 'guard';
       const targetYaw = n.lookAtPlayer ? Math.atan2(px - p.x, pz - p.z) : n.faceYaw;

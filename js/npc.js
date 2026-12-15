@@ -650,6 +650,20 @@ export function animatePerson(g, pose, t, dt) {
     armR.rotation.x = 0.06;
     head.rotation.y = Math.sin(t * 0.5) * 0.4;
     head.rotation.x = Math.sin(t * 0.8) * 0.04;
+  } else if (pose === 'shelter') {
+    // #109 檐下避雨：微微缩身、双臂在身前收拢、低头、轻微瑟缩抖动，偶尔抬头张望
+    const shiver = Math.sin(t * 16) * 0.006;
+    body.rotation.x = 0.1;
+    body.position.y = -0.03 + shiver;
+    body.scale.y = 0.97;
+    armL.rotation.x = -1.22; armR.rotation.x = -1.22; // 双臂前抬至胸前
+    // Euler XYZ 下，下垂臂(0,-1,0)的 x 分量=sin(z)：左臂在 -X 肩，z>0 才向 +X(身体中线)合拢；
+    // 右臂在 +X 肩，z<0 向 -X 合拢。符号写反会变成双臂向两侧平张（T-pose）。
+    armL.rotation.z = 0.5; armR.rotation.z = -0.5;
+    head.rotation.x = 0.16;
+    head.rotation.y = Math.sin(t * 0.6) * 0.12;
+    if (legL) legL.rotation.x = 0.06;
+    if (legR) legR.rotation.x = -0.06;
   } else {
     // 待机：呼吸起伏 + 重心轻微左右转移 + 头部张望 + 手臂微摆
     body.position.y = breathe * 0.02;

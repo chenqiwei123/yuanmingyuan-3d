@@ -260,6 +260,8 @@ export function createWeather({ scene, camera, sun, hemi, fog, waterMats = [] } 
     get dim() { return cur.dim; },
     get bloom() { return cur.bloom; },
     get wet() { return cur.wet; },
+    // #109 雨势强度（插值后的 0..1），供 NPC 躲雨状态机读取；注意 api.rain 是雨粒子 Points
+    get rainLevel() { return cur.rain; },
     ui: null
   };
 
