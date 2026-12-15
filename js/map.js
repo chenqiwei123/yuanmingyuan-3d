@@ -145,6 +145,7 @@ function makeLabel(name) {
   return sprite;
 }
 
+const mapLabels = []; // #113 沙盘世界标签（供屏幕空间避让）
 window.SCENES.scenes.forEach((s) => {
   const base = toWorld(s.x, s.y);
   const fix = LAYOUT_FIX[s.id] || {};
@@ -162,6 +163,7 @@ window.SCENES.scenes.forEach((s) => {
     const label = makeLabel(s.name);
     label.position.set(X, 5.5, Z);
     scene.add(label);
+    mapLabels.push({ sprite: label });
   }
 });
 
@@ -201,9 +203,12 @@ document.querySelectorAll('.filter-bar .btn').forEach((btn) => {
 });
 
 /* ---------- 循环与自适应 ---------- */
+window.__DEBUG = { camera, controls, renderer, mapLabels };
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
+  // #113 标签屏幕空间避让（沙盘总览）
+  if (window.YMY && YMY.declutterLabels) YMY.declutterLabels({ camera, renderer, items: mapLabels, pad: 10, safeTop: 72, safeBottom: 54 });
   renderer.render(scene, camera);
 }
 animate();

@@ -529,7 +529,9 @@ SCENES.forEach((s) => {
   label.position.set(X, 7, Z);
   scene.add(label);
   labels.push(label);
-  labelMeta.push({ sprite: label, X, Z });
+  label.userData.sceneId = s.id;
+  // #113 两个真实 glb 模型地标优先级更高，密集避让时优先保留
+  labelMeta.push({ sprite: label, X, Z, priority: (s.id === 'haiyantang' || s.id === 'xieqiqu') ? 2 : 0 });
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(3.0, 12, 12),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -793,7 +795,7 @@ function addGateLabel(name, x, z, y = 8.8) {
   lb.position.set(x, y, z);
   scene.add(lb);
   labels.push(lb);
-  labelMeta.push({ sprite: lb, X: x, Z: z });
+  labelMeta.push({ sprite: lb, X: x, Z: z, priority: 1 }); // #113 宫门标签次优先
 }
 // 六座宫门：外郭四门（大宫门/藻园门/东门/东侧门）+ 园内两门（长春园宫门/绮春园宫门）
 const GATE_DEFS = [
@@ -1878,6 +1880,7 @@ window.__DEBUG = {
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
+  labelMeta, labels,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
@@ -2270,12 +2273,10 @@ function animate() {
   updateGrassWind(grassWindMat, __wt);
   skyExtras.update(dt, __wt, weather);
   wildlife.update(dt, __wt);
-  // 环绕模式下，靠近某景时隐藏其标签，避免压顶遮挡建筑
-  if (!walk.active) {
-    labelMeta.forEach(({ sprite, X, Z }) => {
-      const d = Math.hypot(camera.position.x - X, camera.position.z - Z);
-      sprite.visible = d > 18;
-    });
+  // #113 世界标签屏幕空间避让 + 距离分级（对齐和平精英 POI 标记）：
+  // 近景 18m 内收起避免压顶、屏幕矩形重叠按优先级贪心避让、屏外/背后剔除、远小降透明度；行走模式全隐
+  if (window.YMY && YMY.declutterLabels) {
+    YMY.declutterLabels({ camera, renderer, items: labelMeta, enabled: !walk.active, minDist: 18, pad: 10, safeTop: 116, safeBottom: 54 });
   }
   // #94 水面波纹缓慢流动（waterTex 为五湖共享，offset 同步；速率低，避免视觉眩晕）
   waterTex.offset.x = clock.elapsedTime * 0.006;

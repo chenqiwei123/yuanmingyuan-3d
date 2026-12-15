@@ -732,6 +732,7 @@ function reconcileTourNpcs() {
 
 /* ---------- 热点标记 ---------- */
 const hotTargets = [];
+const tourLabels = []; // #113 世界标签（供屏幕空间避让）
 
 function makeLabelSprite(name) {
   const canvas = document.createElement('canvas');
@@ -768,6 +769,8 @@ function addHotspot(id, x, z, y = 4) {
   const label = makeLabelSprite(YMY.byId(id).name);
   label.position.set(x, y + 5, z);
   scene.add(label);
+  label.userData.sceneId = id;
+  tourLabels.push({ sprite: label, id, priority: (id === 'haiyantang' || id === 'xieqiqu') ? 2 : 0 });
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(2.4, 12, 12),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -923,7 +926,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.__DEBUG = { scene, camera, controls, renderer, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight,
-  postFX: postFXTour, weather: weatherTour, skyExtras: skyExtrasTour, wildlife: wildlifeTour, waterMats: waterMatsTour, quality: qualityTour, envAPI: envAPITour, grassWindMat: grassWindMatTour };
+  postFX: postFXTour, weather: weatherTour, skyExtras: skyExtrasTour, wildlife: wildlifeTour, waterMats: waterMatsTour, quality: qualityTour, envAPI: envAPITour, grassWindMat: grassWindMatTour, tourLabels };
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -953,6 +956,10 @@ function animate() {
   updateGrassWind(grassWindMatTour, __wt);
   skyExtrasTour.update(dt, __wt, weatherTour);
   wildlifeTour.update(dt, __wt);
+  // #113 标签屏幕空间避让（与 garden 共用 common.js 助手）；行走模式隐藏
+  if (window.YMY && YMY.declutterLabels) {
+    YMY.declutterLabels({ camera, renderer, items: tourLabels, enabled: !walk.active, pad: 10, safeTop: 116, safeBottom: 54 });
+  }
   postFXTour.render();
 }
 animate();
