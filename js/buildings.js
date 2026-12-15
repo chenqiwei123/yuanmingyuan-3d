@@ -13,7 +13,7 @@ export const M = {
   stone:  new THREE.MeshStandardMaterial({ color: 0xcfc8b6, roughness: 0.9 }),   // 汉白玉台基
   stoneDk:new THREE.MeshStandardMaterial({ color: 0xa99f8a, roughness: 0.95 }),  // 台明下层石
   wall:   new THREE.MeshStandardMaterial({ color: 0xeee7d6, roughness: 0.95 }),   // 白粉墙
-  brick:  new THREE.MeshStandardMaterial({ color: 0x7d7263, roughness: 0.95 }),  // 青砖墙
+  brick:  new THREE.MeshStandardMaterial({ color: 0x7e8588, roughness: 0.95 }),  // 青砖墙（冷灰）
   wood:   new THREE.MeshStandardMaterial({ color: 0x8a3327, roughness: 0.75 }),    // 朱红木柱
   woodDk: new THREE.MeshStandardMaterial({ color: 0x5a3a2c, roughness: 0.85 }),   // 深棕梁架门窗
   teal:   new THREE.MeshStandardMaterial({ color: 0x2f6b5e, roughness: 0.8 }),    // 青绿梁枋彩画
@@ -258,6 +258,230 @@ rockTex.repeat.set(1, 1);
 [M.pine, M.willow, M.plane, M.blossom].forEach((m) => { m.map = leafTex; m.needsUpdate = true; });
 [M.rock, M.rockBank].forEach((m) => { m.map = rockTex; m.bumpMap = rockTex; m.bumpScale = 0.03; m.needsUpdate = true; });
 
+/* ============================================================================
+ * 第七轮 #107：建筑 PBR 程序化纹理（颜色 + 粗糙度 + 凹凸）
+ * 设计原则：
+ *  - 颜色图一律“近白中性底 × 材质基色”，与 M 中既有 color 相乘，一套纹理全园复用；
+ *  - 粗糙度/凹凸图为线性数据贴图（NoColorSpace），不做 sRGB；
+ *  - 砖缝/石板缝等硬图案在一张纹理内排布足够多的砖/板，BoxGeometry 每面 0..1 UV
+ *    也能呈现成比例的缝格；噪点/木纹/灰泥类为尺度宽容纹理，任意 UV 拉伸都自然；
+ *  - 全部零外部资源、Canvas 生成、RepeatWrapping、各向异性拉满。
+ * ========================================================================== */
+function dataTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  draw(ctx, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t; // 默认 NoColorSpace，作为 roughness/bump 数据贴图
+}
+function grayNoise(ctx, w, h, base, amp, dots = 2600) {
+  ctx.fillStyle = `rgb(${base},${base},${base})`; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < dots; i++) {
+    const g = Math.max(0, Math.min(255, base + (Math.random() - 0.5) * 2 * amp | 0));
+    ctx.fillStyle = `rgba(${g},${g},${g},0.5)`;
+    ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+  }
+}
+
+/* 白粉墙灰泥：近白灰泥底 + 细颗粒 + 竖向雨痕 + 底部返潮泛灰（颜色图） */
+const plasterTex = canvasTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#f6f3ea'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 3400; i++) {
+    const g = 205 + (Math.random() * 45 | 0);
+    ctx.fillStyle = `rgba(${g},${g - 3},${g - 12},${0.05 + Math.random() * 0.1})`;
+    ctx.fillRect(Math.random() * w, Math.random() * h, 1.4, 1.4);
+  }
+  for (let i = 0; i < 22; i++) { // 竖向雨痕
+    const x = Math.random() * w, len = 40 + Math.random() * 150, y0 = Math.random() * h * 0.5;
+    const grd = ctx.createLinearGradient(0, y0, 0, y0 + len);
+    grd.addColorStop(0, 'rgba(120,112,96,0.10)'); grd.addColorStop(1, 'rgba(120,112,96,0)');
+    ctx.fillStyle = grd; ctx.fillRect(x, y0, 1 + Math.random() * 2.4, len);
+  }
+  const bg = ctx.createLinearGradient(0, h * 0.72, 0, h); // 墙脚返潮
+  bg.addColorStop(0, 'rgba(120,110,92,0)'); bg.addColorStop(1, 'rgba(110,100,82,0.20)');
+  ctx.fillStyle = bg; ctx.fillRect(0, h * 0.72, w, h * 0.28);
+});
+const plasterRough = dataTex(256, 256, (ctx, w, h) => grayNoise(ctx, w, h, 232, 16, 3000));
+const plasterBump = dataTex(256, 256, (ctx, w, h) => grayNoise(ctx, w, h, 128, 40, 3600));
+
+/* 青砖墙：错缝砖行（颜色图，近白砖面 × 青灰基色，深灰砂浆缝） */
+const brickTex = canvasTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#aeb6b8'; ctx.fillRect(0, 0, w, h); // 青灰砂浆缝底色
+  const rows = 10, bh = h / rows, cols = 5, bw = w / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * bw + off, y = r * bh;
+      const v = 226 + (Math.random() * 22 | 0);
+      ctx.fillStyle = `rgb(${v - 2},${v},${v + 3})`; // 冷灰砖面
+      ctx.fillRect(x + 2, y + 2, bw - 4, bh - 4);
+      for (let k = 0; k < 10; k++) { // 砖面轻微色差与颗粒
+        const g = v - 20 + (Math.random() * 30 | 0);
+        ctx.fillStyle = `rgba(${g},${g - 4},${g - 12},0.18)`;
+        ctx.fillRect(x + 3 + Math.random() * (bw - 8), y + 3 + Math.random() * (bh - 8), 2, 2);
+      }
+    }
+  }
+});
+const brickRough = dataTex(256, 256, (ctx, w, h) => {
+  grayNoise(ctx, w, h, 224, 14, 2600);
+  ctx.strokeStyle = 'rgb(250,250,250)'; ctx.lineWidth = 3; // 砂浆缝更糙（亮=高糙）
+  const rows = 10, bh = h / rows, cols = 5, bw = w / cols;
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(w, r * bh); ctx.stroke(); }
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) { const x = c * bw + off; ctx.beginPath(); ctx.moveTo(x, r * bh); ctx.lineTo(x, (r + 1) * bh); ctx.stroke(); }
+  }
+});
+const brickBump = dataTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = 'rgb(150,150,150)'; ctx.fillRect(0, 0, w, h); // 砖面中灰
+  ctx.strokeStyle = 'rgb(40,40,40)'; ctx.lineWidth = 4;          // 缝凹（暗=低高度）
+  const rows = 10, bh = h / rows, cols = 5, bw = w / cols;
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(w, r * bh); ctx.stroke(); }
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) { const x = c * bw + off; ctx.beginPath(); ctx.moveTo(x, r * bh); ctx.lineTo(x, (r + 1) * bh); ctx.stroke(); }
+  }
+});
+
+/* 朱漆木纹：竖向细木纹 + 漆面微光（颜色图，近白木底 × 朱红基色） */
+const woodGrainTex = canvasTex(128, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#f3ece2'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 46; i++) {
+    const x = Math.random() * w;
+    ctx.strokeStyle = `rgba(120,52,38,${0.08 + Math.random() * 0.16})`;
+    ctx.lineWidth = 0.8 + Math.random() * 2;
+    ctx.beginPath(); ctx.moveTo(x, 0);
+    for (let y = 0; y <= h; y += 14) ctx.lineTo(x + Math.sin(y / 20 + i) * 3 + (Math.random() - 0.5) * 2, y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 5; i++) { // 木节
+    const x = Math.random() * w, y = Math.random() * h;
+    ctx.strokeStyle = 'rgba(96,40,28,0.22)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.ellipse(x, y, 3 + Math.random() * 3, 7 + Math.random() * 6, 0, 0, 6.283); ctx.stroke();
+  }
+});
+const woodRough = dataTex(128, 256, (ctx, w, h) => {
+  grayNoise(ctx, w, h, 205, 22, 1800); // 漆面中等偏糙，木纹处略糙
+  for (let i = 0; i < 30; i++) {
+    const x = Math.random() * w;
+    ctx.strokeStyle = 'rgba(235,235,235,0.5)'; ctx.lineWidth = 1 + Math.random() * 1.6;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + (Math.random() - 0.5) * 6, h); ctx.stroke();
+  }
+});
+const woodBump = dataTex(128, 256, (ctx, w, h) => {
+  ctx.fillStyle = 'rgb(128,128,128)'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 40; i++) {
+    const x = Math.random() * w;
+    const g = 90 + (Math.random() * 40 | 0);
+    ctx.strokeStyle = `rgba(${g},${g},${g},0.6)`;
+    ctx.lineWidth = 0.8 + Math.random() * 1.6;
+    ctx.beginPath(); ctx.moveTo(x, 0);
+    for (let y = 0; y <= h; y += 16) ctx.lineTo(x + Math.sin(y / 22 + i) * 3, y);
+    ctx.stroke();
+  }
+});
+
+/* 铺地石板：错缝大板 + 板缝 + 石面颗粒（颜色图） */
+const slabTex = canvasTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#a8a294'; ctx.fillRect(0, 0, w, h); // 板缝底色
+  const rows = 4, bh = h / rows, cols = 3, bw = w / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * bw + off, y = r * bh;
+      const v = 224 + (Math.random() * 18 | 0);
+      ctx.fillStyle = `rgb(${v},${v - 4},${v - 14})`;
+      ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      for (let k = 0; k < 26; k++) {
+        const g = v - 24 + (Math.random() * 34 | 0);
+        ctx.fillStyle = `rgba(${g},${g - 4},${g - 12},0.16)`;
+        ctx.fillRect(x + 4 + Math.random() * (bw - 10), y + 4 + Math.random() * (bh - 10), 1.8, 1.8);
+      }
+    }
+  }
+});
+const slabRough = dataTex(256, 256, (ctx, w, h) => {
+  grayNoise(ctx, w, h, 230, 14, 3000);
+  ctx.strokeStyle = 'rgb(252,252,252)'; ctx.lineWidth = 4;
+  const rows = 4, bh = h / rows, cols = 3, bw = w / cols;
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(w, r * bh); ctx.stroke(); }
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) { const x = c * bw + off; ctx.beginPath(); ctx.moveTo(x, r * bh); ctx.lineTo(x, (r + 1) * bh); ctx.stroke(); }
+  }
+});
+const slabBump = dataTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = 'rgb(150,150,150)'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgb(36,36,36)'; ctx.lineWidth = 5;
+  const rows = 4, bh = h / rows, cols = 3, bw = w / cols;
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(w, r * bh); ctx.stroke(); }
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) ? bw / 2 : 0;
+    for (let c = -1; c <= cols; c++) { const x = c * bw + off; ctx.beginPath(); ctx.moveTo(x, r * bh); ctx.lineTo(x, (r + 1) * bh); ctx.stroke(); }
+  }
+});
+
+/* 鎏金：暗金斑驳 + 细微锤揲（颜色图，近白金底 × 鎏金基色） */
+const goldTex = canvasTex(128, 128, (ctx, w, h) => {
+  ctx.fillStyle = '#f2e6c4'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 1500; i++) {
+    const g = 200 + (Math.random() * 55 | 0);
+    ctx.fillStyle = `rgba(${g},${g - 24},${g - 70},${0.06 + Math.random() * 0.12})`;
+    ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * h, 0.8 + Math.random() * 2.2, 0, 6.283); ctx.fill();
+  }
+});
+const goldRough = dataTex(128, 128, (ctx, w, h) => grayNoise(ctx, w, h, 150, 40, 1600)); // 金属面偏光滑，斑驳处略糙
+
+/* 通用石材粗糙度（台基/驳岸） */
+const stoneRough = dataTex(256, 256, (ctx, w, h) => grayNoise(ctx, w, h, 236, 12, 3200));
+/* 瓦垄粗糙度：垄沟略糙、垄脊略光（与 roofTileTex 同构，纵向条带） */
+const roofRough = dataTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = 'rgb(214,214,214)'; ctx.fillRect(0, 0, w, h);
+  const cols = 4, cw = w / cols;
+  for (let i = 0; i < cols; i++) {
+    const x = i * cw;
+    const g = ctx.createLinearGradient(x, 0, x + cw, 0);
+    g.addColorStop(0, 'rgb(246,246,246)'); g.addColorStop(0.5, 'rgb(196,196,196)'); g.addColorStop(1, 'rgb(246,246,246)');
+    ctx.fillStyle = g; ctx.fillRect(x, 0, cw, h);
+  }
+  for (let i = 0; i < 1400; i++) { const v = 190 + (Math.random() * 50 | 0); ctx.fillStyle = `rgba(${v},${v},${v},0.4)`; ctx.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+});
+
+/* —— 挂载到共享材质（map 颜色 / roughnessMap / bumpMap / envMapIntensity） —— */
+function applyPBR(mat, { map, rough, bump, bumpScale = 0.02, env = 0.6 } = {}) {
+  if (map) mat.map = map;
+  if (rough) { mat.roughnessMap = rough; mat.roughness = 1.0; } // 粗糙度由贴图绿通道决定
+  if (bump) { mat.bumpMap = bump; mat.bumpScale = bumpScale; }
+  mat.envMapIntensity = env;
+  mat.needsUpdate = true;
+}
+applyPBR(M.wall,   { map: plasterTex, rough: plasterRough, bump: plasterBump, bumpScale: 0.012, env: 0.45 });
+applyPBR(M.brick,  { map: brickTex,   rough: brickRough,   bump: brickBump,   bumpScale: 0.03,  env: 0.4 });
+applyPBR(M.wood,   { map: woodGrainTex, rough: woodRough, bump: woodBump, bumpScale: 0.018, env: 0.75 });
+applyPBR(M.woodDk, { map: woodGrainTex, rough: woodRough, bump: woodBump, bumpScale: 0.018, env: 0.6 });
+applyPBR(M.door,   { map: woodGrainTex, rough: woodRough, bump: woodBump, bumpScale: 0.016, env: 0.55 });
+applyPBR(M.path,   { map: slabTex, rough: slabRough, bump: slabBump, bumpScale: 0.025, env: 0.4 });
+applyPBR(M.gold,   { map: goldTex, rough: goldRough, bump: goldTex, bumpScale: 0.01, env: 1.25 });
+M.gold.metalness = 0.62; M.gold.roughness = 1.0; // 由 goldRough 决定（金属反射更强）
+applyPBR(M.stone,    { rough: stoneRough, bump: stoneTex, bumpScale: 0.02, env: 0.45 });
+applyPBR(M.stoneDk,  { rough: stoneRough, bump: stoneTex, bumpScale: 0.02, env: 0.4 });
+applyPBR(M.rock,     { rough: stoneRough, env: 0.35 });
+applyPBR(M.rockBank, { rough: stoneRough, env: 0.35 });
+[M.roofG, M.roofGr, M.roofY, M.roofB, M.roofBr].forEach((m) => applyPBR(m, { rough: roofRough, env: 0.55 }));
+applyPBR(M.porcelain, { env: 1.05 }); M.porcelain.roughness = 0.24;
+applyPBR(M.bronze, { env: 1.15 }); M.bronze.metalness = 0.72; M.bronze.roughness = 0.4;
+applyPBR(M.iron, { env: 0.9 }); M.iron.metalness = 0.55;
+applyPBR(M.western, { rough: stoneRough, bump: stoneTex, bumpScale: 0.02, env: 0.5 });
+applyPBR(M.fence, { map: woodGrainTex, rough: woodRough, bump: woodBump, bumpScale: 0.012, env: 0.4 });
+// 硬图案纹理按米制尺度平铺（box() 读取 userData.uvTile）：
+// 青砖 5列×10行/tile≈2.1×1.1m → 单砖约 0.42×0.11m；石板 3列×4行/tile≈2.4×2.4m → 单板约 0.8×0.6m
+M.brick.userData.uvTile = [2.1, 1.1];
+M.path.userData.uvTile = [2.4, 2.4];
+
 // 供 tour 等页面复用的自然物纹理（同一 CanvasTexture 单例，避免重复生成）
 export const natureTextures = { bark: barkTex, leaf: leafTex, rock: rockTex };
 
@@ -320,8 +544,28 @@ function attachColliders(root) {
   root.userData.colliders = list;
 }
 
+/* #107 按世界尺寸重排 BoxGeometry 每面 UV，使硬图案纹理（青砖/石板）以固定米制尺度平铺，
+   避免长墙/大台基上纹理被拉伸成巨砖。6 面顺序同 three.js BoxGeometry：px,nx,py,ny,pz,nz，每面 4 顶点。 */
+function scaleBoxUV(mesh, w, h, d, tileW, tileH) {
+  const uv = mesh.geometry.attributes.uv;
+  if (!uv) return;
+  const faceDim = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    const su = faceDim[f][0] / tileW, sv = faceDim[f][1] / tileH;
+    for (let i = 0; i < 4; i++) {
+      const idx = f * 4 + i;
+      uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+}
 function box(w, h, d, mat, x, y, z, parent) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  // 材质可通过 userData.uvTile=[米宽,米高] 指定硬图案纹理的世界平铺尺度
+  if (mat && mat.userData && mat.userData.uvTile) {
+    const tw = mat.userData.uvTile[0], th = mat.userData.uvTile[1];
+    scaleBoxUV(m, w, h, d, tw, th);
+  }
   m.position.set(x, y, z);
   if (parent) parent.add(m);
   return m;
