@@ -680,9 +680,19 @@ export function createQualityManager({ renderer, scene, postFX, grassField, weat
   });
 
   // —— 应用档位到全部渲染杠杆 ——
+  // #119b 自适应分辨率状态（仅“自动”档；apply/手动切档时重置基线，由 fpsLoop 重新评估）
+  let adaptDpr = null, adaptTick = 0, lowWin = 0, highWin = 0;
+  function applyDpr(dpr) {
+    try {
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (postFX && postFX.composer) postFX.composer.setPixelRatio(dpr);
+    } catch (e) { /* 忽略单次切换失败 */ }
+  }
   function apply() {
     effective = choice === 'auto' ? detectAuto() : choice;
     const cap = CAP[effective] || 1.25;
+    adaptDpr = null; adaptTick = 0; lowWin = 0; highWin = 0; // 切档/初始化后回到档位 DPR 上限
     // 1) 像素比 + 合成器像素比（composer 内部按 _pixelRatio 建 RT，必须同步）
     try {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
@@ -750,6 +760,25 @@ export function createQualityManager({ renderer, scene, postFX, grassField, weat
       frames = 0; lastFpsT = now;
       const el = document.getElementById('ymy-q-fps');
       if (el) el.textContent = fps + ' FPS';
+      // #119b 自适应分辨率（对齐和平精英动态分辨率）：仅“自动”档，每 4 个 500ms 窗口（≈2s）评估一次，
+      // 持续低帧( <42 )连续 2 次则 DPR 降 0.25（下限 0.75），持续高帧( ≥57 )连续 3 次则回升至档位上限；
+      // 连续窗口迟滞避免 shader 编译/切场景等瞬时卡顿误触发，手动选档不被覆盖。
+      if (choice === 'auto') {
+        const cap = CAP[effective] || 1.25;
+        const base = Math.min(window.devicePixelRatio || 1, cap);
+        if (adaptDpr == null) adaptDpr = base;
+        adaptTick++;
+        if (adaptTick >= 4) {
+          adaptTick = 0;
+          if (fps > 0 && fps < 42) {
+            lowWin++; highWin = 0;
+            if (lowWin >= 2 && adaptDpr > 0.76) { adaptDpr = Math.max(0.75, +(adaptDpr - 0.25).toFixed(2)); applyDpr(adaptDpr); lowWin = 0; }
+          } else if (fps >= 57) {
+            highWin++; lowWin = 0;
+            if (highWin >= 3 && adaptDpr < base - 0.01) { adaptDpr = Math.min(base, +(adaptDpr + 0.25).toFixed(2)); applyDpr(adaptDpr); highWin = 0; }
+          } else { lowWin = 0; highWin = 0; }
+        }
+      }
     }
     requestAnimationFrame(fpsLoop);
   }
@@ -818,6 +847,7 @@ export function createQualityManager({ renderer, scene, postFX, grassField, weat
     return {
       choice, effective, fps,
       pixelRatio: renderer.getPixelRatio(),
+      adaptiveDpr: adaptDpr,
       shadowEnabled: renderer.shadowMap.enabled,
       shadowSize: sun && sun.shadow ? sun.shadow.mapSize.x : null,
       postFXQuality: postFX ? postFX.quality : null,

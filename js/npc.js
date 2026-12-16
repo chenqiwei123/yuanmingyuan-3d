@@ -8,6 +8,7 @@
  * ========================================================================== */
 import * as THREE from 'three';
 import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=38'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'; // #119b NPC 远距 LOD 代理合并
 
 const ROBE = {
   official: M.robeOfficial,
@@ -80,6 +81,68 @@ const PANTS = {
   guard: new THREE.MeshStandardMaterial({ color: 0x242e3c, roughness: 0.88 }),
   child: new THREE.MeshStandardMaterial({ color: 0x8a3a2e, roughness: 0.9 })
 };
+
+/* ============================================================================
+ * #119b NPC 远距 LOD 代理（对齐和平精英 crowd LOD：近距精模 / 远距单 mesh 顶点色）
+ *  - 远距把 41 件精模换成 1 个合并 mesh（1 draw call），配色与该角色一致；
+ *  - 由 THREE.LOD 按相机距离自动切换，近景仍是完整表情/肢体/服饰；
+ *  - 代理不投影（远距阴影无意义且避免阴影 pass 膨胀），接收阴影。
+ *  代理与 body 同在 g 局部空间（脚在 y=0、面朝 +Z），随 g 移动/转向。
+ * ========================================================================== */
+const NPC_LOD_DIST = 58;
+const proxyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
+function _proxyGeo(geo, hex, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  let g = geo.index ? geo.toNonIndexed() : geo;
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz));
+  g.applyMatrix4(m);
+  const c = new THREE.Color(hex);
+  const n = g.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+function buildNpcProxy(role) {
+  const robeHex = (robeMat(role).color || new THREE.Color(0x6b4a3a)).getHex();
+  const pantsHex = (PANTS[role] || PANTS.guest).color.getHex();
+  const skinHex = SKIN.color.getHex();
+  let headHex = HAIR.color.getHex();
+  if (role === 'vendor') headHex = M.clothWhite.color.getHex();
+  else if (role !== 'lady' && role !== 'child') headHex = M.hat.color.getHex();
+  const beltHex = BELT.color.getHex();
+  const isShort = (role === 'vendor' || role === 'guard' || role === 'child');
+  const parts = [];
+  if (isShort) {
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.20, 0.255, 0.34, 10), robeHex, 0, 0.98, 0)); // 短衣摆
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.215, 0.235, 0.46, 12), robeHex, 0, 1.23, 0)); // 上身
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.07, 0.088, 0.78, 8), pantsHex, -0.105, 0.45, 0)); // 左腿
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.07, 0.088, 0.78, 8), pantsHex, 0.105, 0.45, 0));  // 右腿
+  } else {
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.215, 0.355, 0.94, 14), robeHex, 0, 0.55, 0)); // 长袍下摆（踝→腰）
+    parts.push(_proxyGeo(new THREE.CylinderGeometry(0.215, 0.235, 0.46, 12), robeHex, 0, 1.23, 0)); // 上身
+  }
+  parts.push(_proxyGeo(new THREE.CylinderGeometry(0.246, 0.246, 0.08, 12), beltHex, 0, 1.0, 0)); // 腰带
+  parts.push(_proxyGeo(new THREE.CylinderGeometry(0.07, 0.095, 0.6, 8), robeHex, -0.245, 1.12, 0, 0, 0, 0.08)); // 左臂
+  parts.push(_proxyGeo(new THREE.CylinderGeometry(0.07, 0.095, 0.6, 8), robeHex, 0.245, 1.12, 0, 0, 0, -0.08));  // 右臂
+  parts.push(_proxyGeo(new THREE.SphereGeometry(0.15, 14, 10), skinHex, 0, 1.57, 0, 0, 0, 0, 0.94, 1.06, 0.96)); // 头
+  parts.push(_proxyGeo(new THREE.SphereGeometry(0.158, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), headHex, 0, 1.60, -0.004, 0, 0, 0, 0.98, 1.04, 0.98)); // 发/帽
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
+  if (!merged) { // 极端情况下合并失败则回退为单个胶囊，保证不缺人
+    const fb = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.1, 4, 10), proxyMat);
+    fb.position.y = 0.95; fb.castShadow = false; fb.receiveShadow = true; fb.userData.isNpcLodProxy = true;
+    return fb;
+  }
+  merged.computeBoundingSphere();
+  const mesh = new THREE.Mesh(merged, proxyMat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.userData.isNpcLodProxy = true;
+  return mesh;
+}
 
 export function makePerson(role = 'guest') {
   const g = new THREE.Group();
@@ -313,7 +376,17 @@ export function makePerson(role = 'guest') {
   g.userData.isPerson = true;
   g.userData.role = role;
   g.userData.parts = { body, head, armL, armR, legL, legR, hem };
-  return shadowify(g);
+  // #119b 远距 LOD：body 精模作为第 0 级（0m），58m 外切到单 mesh 顶点色代理（1 call）。
+  // animatePerson 经 g.userData.parts 引用 body，层级调整不影响部件动画。
+  const lod = new THREE.LOD();
+  lod.addLevel(body, 0);
+  const proxy = buildNpcProxy(role);
+  lod.addLevel(proxy, NPC_LOD_DIST);
+  g.add(lod);
+  g.userData.lod = lod;
+  const out = shadowify(g);
+  proxy.castShadow = false; // 远距代理不投影，避免阴影 pass 膨胀（近距精模仍由 shadowify 投影）
+  return out;
 }
 
 /* ============================================================================
