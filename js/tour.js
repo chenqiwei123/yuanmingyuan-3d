@@ -11,6 +11,9 @@ import { natureTextures } from './buildings.js?v=38';
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（岸线/松树/占位建筑/铺装），glb/草实例/NPC/野生动物/玩法件不参与
 import { mergeSceneRoots, markStatic } from './merge.js?v=1';
+// #120 建筑远距 HLOD + 远距活动实体裁剪（与 garden 同一套模块；tour 含真实 glb，HLOD 跳过带贴图根）
+import { buildSceneHlod, updateSceneHlod } from './hlod.js?v=1';
+import { createDistanceCuller } from './cull.js?v=1';
 let gp = null;
 
 const draco = new DRACOLoader();
@@ -930,6 +933,9 @@ window.addEventListener('keydown', (e) => {
 window.__DEBUG = { scene, camera, controls, renderer, mixers, THREE, walk, player, playerState, animatePerson, npcs, updateNpcs, blocked, nearBuilding, inLake, touch, colliders, grassFieldTour, getYaw: () => yaw, getDragging: () => dragging, gp, dayNight,
   postFX: postFXTour, weather: weatherTour, skyExtras: skyExtrasTour, wildlife: wildlifeTour, waterMats: waterMatsTour, quality: qualityTour, envAPI: envAPITour, grassWindMat: grassWindMatTour, tourLabels };
 const clock = new THREE.Clock();
+// #120 tour HLOD/裁剪运行态（首帧前构建；animate 内节流评估，避免每帧遍历静态根）
+let __tHlod = null, __tHlodAcc = 0, __tHlodForce = 'auto';
+let __tCull = null, __tCullAcc = 0, __tCullForce = 'auto';
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -958,6 +964,24 @@ function animate() {
   updateGrassWind(grassWindMatTour, __wt);
   skyExtrasTour.update(dt, __wt, weatherTour);
   wildlifeTour.update(dt, __wt);
+  // #120 建筑远距 HLOD（tour 片区紧凑、机位更近，阈值更保守；0.12s 节流）
+  if (__tHlod) {
+    __tHlodAcc += dt;
+    if (__tHlodAcc >= 0.12) {
+      __tHlodAcc = 0;
+      const __hr = updateSceneHlod(__tHlod.entries, camera, __tHlodForce);
+      if (window.__DEBUG && window.__DEBUG.hlod) window.__DEBUG.hlod.last = __hr;
+    }
+  }
+  // #120 远距活动实体裁剪（tour 仅野生动物：蝶/蜓/鸭；0.15s 节流，只切 visible、不停运动）
+  if (__tCull) {
+    __tCullAcc += dt;
+    if (__tCullAcc >= 0.15) {
+      __tCullAcc = 0;
+      const __cr = __tCull.update(camera, __tCullForce);
+      if (window.__DEBUG && window.__DEBUG.cull) window.__DEBUG.cull.last = __cr;
+    }
+  }
   // #113 标签屏幕空间避让（与 garden 共用 common.js 助手）；行走模式隐藏
   if (window.YMY && YMY.declutterLabels) {
     YMY.declutterLabels({ camera, renderer, items: tourLabels, enabled: !walk.active, pad: 10, safeTop: 116, safeBottom: 54 });
@@ -972,6 +996,45 @@ if (!new URLSearchParams(location.search).has('nomerge')) {
     window.__DEBUG.mergeStats = __tourMerge;
     console.info('[#115] tour static merge', JSON.stringify(__tourMerge));
   } catch (e) { console.warn('[#115] tour merge failed, fallback to unmerged', e); }
+}
+/* #120 tour 建筑远距 HLOD：与 garden 同模块。tour 机位更近（最远预设约 66m、自由环绕 maxDistance=170），
+   阈值更保守 enter=78/exit=65；skipTextured 跳过带 PBR 贴图材质的根（真实 glb 海晏堂/谐奇趣本就未打标，双保险）。
+   ?hlod=0 关闭；?hlodDist=78 调进入阈值（退出=进入-13 迟滞，防临界跳变）。 */
+if (!new URLSearchParams(location.search).has('hlod')) {
+  try {
+    const __tHlodParams = new URLSearchParams(location.search);
+    const __tEnter = parseFloat(__tHlodParams.get('hlodDist')) || 78;
+    __tHlod = buildSceneHlod(scene, { enter: __tEnter, exit: Math.max(20, __tEnter - 13), skipTextured: true });
+    if (window.__DEBUG) {
+      window.__DEBUG.hlod = {
+        stats: __tHlod.stats,
+        entries: __tHlod.entries,
+        last: null,
+        force: (m) => { __tHlodForce = m; const __r = updateSceneHlod(__tHlod.entries, camera, m); window.__DEBUG.hlod.last = __r; return __r; },
+        update: () => { const __r = updateSceneHlod(__tHlod.entries, camera, __tHlodForce); window.__DEBUG.hlod.last = __r; return __r; }
+      };
+    }
+    console.info('[#120] tour HLOD', JSON.stringify(__tHlod.stats));
+  } catch (e) { console.warn('[#120] tour hlod failed, keep detailed', e); __tHlod = null; }
+}
+/* #120 tour 远距活动实体裁剪：野生动物组（蝶/蜓/鸭）；tour 无锦鲤。?cull=0 关闭；?cullDist=165 调阈值。 */
+if (!new URLSearchParams(location.search).has('cull')) {
+  try {
+    const __tCullParams = new URLSearchParams(location.search);
+    const __tCEnter = parseFloat(__tCullParams.get('cullDist')) || 165;
+    const __tEntities = [];
+    if (wildlifeTour && wildlifeTour.group) __tEntities.push(...wildlifeTour.group.children);
+    __tCull = createDistanceCuller(__tEntities, { enter: __tCEnter, exit: Math.max(30, __tCEnter - 17) });
+    if (window.__DEBUG) {
+      window.__DEBUG.cull = {
+        stats: { entities: __tCull.items.length, enter: __tCull.enter, exit: __tCull.exit },
+        last: null,
+        force: (m) => { __tCullForce = m; const __r = __tCull.update(camera, m); window.__DEBUG.cull.last = __r; return __r; },
+        update: () => { const __r = __tCull.update(camera, __tCullForce); window.__DEBUG.cull.last = __r; return __r; }
+      };
+    }
+    console.info('[#120] tour distance cull', JSON.stringify(window.__DEBUG.cull.stats));
+  } catch (e) { console.warn('[#120] tour cull failed, keep all visible', e); __tCull = null; }
 }
 animate();
 

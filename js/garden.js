@@ -12,6 +12,10 @@ import { createGameplay } from './gameplay.js?v=13';
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（94 景 sceneId 根 + 墙/角楼/宫门/牌坊/码头/船/桥/岸线/湖中岛），动态件不参与
 import { mergeSceneRoots, markStatic } from './merge.js?v=1';
+// #120 建筑远距 HLOD：合批后为 94 景静态根生成单 mesh 远距代理（距离迟滞切换，?hlod=0 关闭）
+import { buildSceneHlod, updateSceneHlod } from './hlod.js?v=1';
+// #120 远距活动实体裁剪：蝶/蜓/鸭/锦鲤远距亚像素个体按距离迟滞隐藏（?cull=0 关闭）
+import { createDistanceCuller } from './cull.js?v=1';
 
 /* ---------- 数据 ---------- */
 const SCENES = window.SCENES.scenes;
@@ -2245,6 +2249,9 @@ function updateAtmosphere(dt) {
 }
 
 const clock = new THREE.Clock();
+// #120 HLOD 运行态（合批后构建；animate 内按 0.12s 节流评估，避免每帧遍历 166 根）
+let __hlod = null, __hlodAcc = 0, __hlodForce = 'auto';
+let __cull = null, __cullAcc = 0, __cullForce = 'auto';
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -2275,6 +2282,24 @@ function animate() {
   updateGrassWind(grassWindMat, __wt);
   skyExtras.update(dt, __wt, weather);
   wildlife.update(dt, __wt);
+  // #120 建筑远距 HLOD：按相机距离迟滞切换精模/代理（节流评估；force 供调试/截图）
+  if (__hlod) {
+    __hlodAcc += dt;
+    if (__hlodAcc >= 0.12) {
+      __hlodAcc = 0;
+      const __hr = updateSceneHlod(__hlod.entries, camera, __hlodForce);
+      if (window.__DEBUG && window.__DEBUG.hlod) window.__DEBUG.hlod.last = __hr;
+    }
+  }
+  // #120 远距活动实体裁剪（蝶/蜓/鸭/锦鲤）：节流评估，只切 visible、不停止运动更新
+  if (__cull) {
+    __cullAcc += dt;
+    if (__cullAcc >= 0.15) {
+      __cullAcc = 0;
+      const __cr = __cull.update(camera, __cullForce);
+      if (window.__DEBUG && window.__DEBUG.cull) window.__DEBUG.cull.last = __cr;
+    }
+  }
   // #113 世界标签屏幕空间避让 + 距离分级（对齐和平精英 POI 标记）：
   // 近景 18m 内收起避免压顶、屏幕矩形重叠按优先级贪心避让、屏外/背后剔除、远小降透明度；行走模式全隐
   if (window.YMY && YMY.declutterLabels) {
@@ -2293,6 +2318,46 @@ if (!new URLSearchParams(location.search).has('nomerge')) {
     window.__DEBUG.mergeStats = __mergeStats;
     console.info('[#115] garden static merge', JSON.stringify(__mergeStats));
   } catch (e) { console.warn('[#115] garden merge failed, fallback to unmerged', e); }
+}
+/* #120 建筑远距 HLOD（首帧前）：合批之后为白名单静态根生成单 mesh 顶点色代理，远距降 draw call；
+   ?hlod=0 关闭；?hlodDist=105 调进入阈值（退出阈值=进入-13 迟滞，防临界跳变）。 */
+if (!new URLSearchParams(location.search).has('hlod')) {
+  try {
+    const __hlodParams = new URLSearchParams(location.search);
+    const __enter = parseFloat(__hlodParams.get('hlodDist')) || 105;
+    __hlod = buildSceneHlod(scene, { enter: __enter, exit: Math.max(20, __enter - 13) });
+    if (window.__DEBUG) {
+      window.__DEBUG.hlod = {
+        stats: __hlod.stats,
+        entries: __hlod.entries,
+        last: null,
+        force: (m) => { __hlodForce = m; const __r = updateSceneHlod(__hlod.entries, camera, m); window.__DEBUG.hlod.last = __r; return __r; },
+        update: () => { const __r = updateSceneHlod(__hlod.entries, camera, __hlodForce); window.__DEBUG.hlod.last = __r; return __r; }
+      };
+    }
+    console.info('[#120] garden HLOD', JSON.stringify(__hlod.stats));
+  } catch (e) { console.warn('[#120] garden hlod failed, keep detailed', e); __hlod = null; }
+}
+/* #120 远距活动实体裁剪（首帧前）：收集野生动物 37 组 + 锦鲤 21 组，按距离迟滞隐藏远距亚像素个体；
+   ?cull=0 关闭；?cullDist=165 调进入阈值（退出=进入-17）。 */
+if (!new URLSearchParams(location.search).has('cull')) {
+  try {
+    const __cullParams = new URLSearchParams(location.search);
+    const __cEnter = parseFloat(__cullParams.get('cullDist')) || 165;
+    const __entities = [];
+    if (wildlife && wildlife.group) __entities.push(...wildlife.group.children);
+    if (Array.isArray(fishes)) __entities.push(...fishes.map((f) => f.g));
+    __cull = createDistanceCuller(__entities, { enter: __cEnter, exit: Math.max(30, __cEnter - 17) });
+    if (window.__DEBUG) {
+      window.__DEBUG.cull = {
+        stats: { entities: __cull.items.length, enter: __cull.enter, exit: __cull.exit },
+        last: null,
+        force: (m) => { __cullForce = m; const __r = __cull.update(camera, m); window.__DEBUG.cull.last = __r; return __r; },
+        update: () => { const __r = __cull.update(camera, __cullForce); window.__DEBUG.cull.last = __r; return __r; }
+      };
+    }
+    console.info('[#120] garden distance cull', JSON.stringify(window.__DEBUG.cull.stats));
+  } catch (e) { console.warn('[#120] garden cull failed, keep all visible', e); __cull = null; }
 }
 animate();
 
