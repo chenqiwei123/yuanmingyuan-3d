@@ -11,7 +11,7 @@ import { createGameplay } from './gameplay.js?v=15';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（94 景 sceneId 根 + 墙/角楼/宫门/牌坊/码头/船/桥/岸线/湖中岛），动态件不参与
-import { mergeSceneRoots, markStatic } from './merge.js?v=1';
+import { mergeSceneRoots, markStatic, mergeGlbRoot } from './merge.js?v=3';
 // #120 建筑远距 HLOD：合批后为 94 景静态根生成单 mesh 远距代理（距离迟滞切换，?hlod=0 关闭）
 import { buildSceneHlod, updateSceneHlod } from './hlod.js?v=1';
 // #120 远距活动实体裁剪：蝶/蜓/鸭/锦鲤远距亚像素个体按距离迟滞隐藏（?cull=0 关闭）
@@ -441,10 +441,28 @@ function loadModel(id, url, targetHeight) {
     }
     addCameraBlocker(obj);
     collectGroundZones(obj);
+    let __glbMixer = null;
     if (gltf.animations && gltf.animations.length) {
-      const mixer = new THREE.AnimationMixer(obj);
-      gltf.animations.forEach((c) => mixer.clipAction(c).play());
-      mixers.push(mixer);
+      __glbMixer = new THREE.AnimationMixer(obj);
+      gltf.animations.forEach((c) => __glbMixer.clipAction(c).play());
+      mixers.push(__glbMixer);
+    }
+    // #122 异步 glb 静态根动画安全合批（与首帧 mergeSceneRoots 同一套根级按材质合批）。
+    // ?nomerge=1 全关；?rootmerge=0 回退旧兄弟合批（glb 也不合）；?glbmerge=0 单独关 glb 合批。
+    const __gmp = new URLSearchParams(location.search);
+    const __gRootV = __gmp.get('rootmerge');
+    const __gRootBatch = __gRootV === null ? true : !(/^(0|false|off)$/i.test(__gRootV));
+    const __gDoGlbMerge = !__gmp.has('nomerge') && __gRootBatch && !/^(0|false|off)$/i.test(__gmp.get('glbmerge') || '1');
+    if (__gDoGlbMerge) {
+      try {
+        if (__glbMixer) __glbMixer.update(0.01); // 强制激活并填充 _propertyBindings，供动画目标解析
+        const __gm = mergeGlbRoot(obj, { mixer: __glbMixer, clips: gltf.animations || [] });
+        if (window.__DEBUG) {
+          window.__DEBUG.glbMergeStats = window.__DEBUG.glbMergeStats || [];
+          window.__DEBUG.glbMergeStats.push({ id, animNodes: __gm.animNodes, animated: __gm.animated, rootAnimated: __gm.rootAnimated, stats: __gm.stats, error: __gm.error });
+        }
+        console.info('[#122] garden glb root merge', id, JSON.stringify({ animNodes: __gm.animNodes, stats: __gm.stats, error: __gm.error }));
+      } catch (e) { console.warn('[#122] garden glb merge failed, keep original', id, e); }
     }
     reconcileGardenNpcs(); // #78 精模碰撞盒异步加入后，渐进救出盒内 NPC 并重建穿盒路线
     markGlbDone();
@@ -674,6 +692,32 @@ const ROUTES = [
 ];
 const routeNetwork = createRouteRibbon(ROUTES, { isBlocked: (x, z) => inWater(x, z) });
 scene.add(routeNetwork);
+/* #122 散落静态杂树空间分块：随机/垂柳/点位配树/外环树原本各自 scene.add（每棵仅树干+树冠 2 mesh，
+ * 跨树共享 M.trunk/M.pine/M.plane/M.blossom/M.willow 材质却因分属不同父组合不到一起）。
+ * 按 40m 网格归入 identity 变换的 chunk 根（树保持世界坐标），chunk 仅打 rootBatch 标记
+ * （不打 staticRoot，避免被 HLOD 当建筑根生成代理），由 mergeSceneRoots 首帧前对每个 chunk
+ * 做根级按材质合批；分块保留视锥裁剪粒度，避免全局大包围球导致移动端 overdraw。
+ * ?treechunk=0 关闭分块（树保持独立，用于 A/B）；?rootmerge=0/?nomerge=1 时也不建块。 */
+const __treeChunkParams = new URLSearchParams(location.search);
+const __treeChunkRootV = __treeChunkParams.get('rootmerge');
+const __treeChunkRootBatch = __treeChunkRootV === null ? true : !(/^(0|false|off)$/i.test(__treeChunkRootV));
+const __treeChunkOn = !__treeChunkParams.has('nomerge') && __treeChunkRootBatch && !/^(0|false|off)$/i.test(__treeChunkParams.get('treechunk') || '1');
+const __treeChunks = new Map();
+function addTreeToChunk(t, x, z) {
+  if (!__treeChunkOn) { scene.add(t); return; }
+  const CELL = 40;
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  const key = cx + ',' + cz;
+  let ch = __treeChunks.get(key);
+  if (!ch) {
+    ch = new THREE.Group();
+    ch.name = 'treeChunk_' + key;
+    ch.userData.rootBatch = true; // merge.js 识别并根级合批；HLOD 谓词只认 sceneId/staticRoot，故不被代理
+    scene.add(ch);
+    __treeChunks.set(key, ch);
+  }
+  ch.add(t);
+}
 // 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
 for (let i = 0; i < 110; i++) {
   const x = (Math.random() - 0.5) * 240;
@@ -683,7 +727,7 @@ for (let i = 0; i < 110; i++) {
   const kind = Math.random() < 0.15 ? 'blossom' : ['pine', 'plane'][i % 2];
   const t = makeTree(kind, 0.7 + Math.random() * 0.6);
   t.position.set(x, 0, z);
-  scene.add(t);
+  addTreeToChunk(t, x, z);
 }
 // 水岸垂柳环
 waterBodies.forEach((wb) => {
@@ -696,7 +740,7 @@ waterBodies.forEach((wb) => {
     if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
     const t = makeTree('willow', 0.8 + Math.random() * 0.4);
     t.position.set(x, 0, z);
-    scene.add(t);
+    addTreeToChunk(t, x, z);
   }
 });
 // 点位配树：寺/庙松柏，村/山杂树（村落配花树），临水垂柳；退到台基/配殿外缘之外，不遮正立面
@@ -720,7 +764,7 @@ SCENES.forEach((s) => {
     if (!nearBuilding(x, z, 0) && !inWater(x, z)) {
       const t = makeTree(kind, 0.6 + Math.random() * 0.4);
       t.position.set(x, 0, z);
-      scene.add(t);
+      addTreeToChunk(t, x, z);
     }
   }
 });
@@ -790,7 +834,7 @@ function runWall(axis, fixed, range, gates = []) {
     const t = makeTree(kind, 1.0 + Math.random() * 0.9);
     t.position.set(x, 0, z);
     t.rotation.y = Math.random() * Math.PI * 2;
-    scene.add(t);
+    addTreeToChunk(t, x, z);
     placed++;
   }
 })();
@@ -2310,14 +2354,19 @@ function animate() {
   waterTex.offset.y = Math.sin(clock.elapsedTime * 0.12) * 0.012;
   postFX.render(); // #96 A1 后处理链（Bloom/色彩分级/暗角/OutputPass）
 }
-/* #115 静态合批（首帧前）：对 94 景 sceneId 根 + 显式 markStatic 全局静态根，按“同父同材质叶子 Mesh”合并降 draw call；
-   动态根（NPC/玩家/鱼/鸟/野生动物/glb/玩法件）无标记天然不参与。?nomerge=1 一键关闭用于 A/B 与回退。 */
+/* #122 静态合批（首帧前）：94 景 sceneId 根 + 树 chunk 走“根级按材质合批”（mergeRootByMaterial），
+   其余 markStatic 全局静态根走 #115 同父兄弟合批；异步 glb 在 loadModel 内做动画安全合批。
+   动态根（NPC/玩家/鱼/鸟/野生动物/玩法件）无标记天然不参与。
+   ?nomerge=1 全关；?rootmerge=0 回退旧兄弟合批（glb/树 chunk 也关）；?treechunk=0 关树分块；?glbmerge=0 关 glb 合批。 */
 if (!new URLSearchParams(location.search).has('nomerge')) {
   try {
-    const __mergeStats = mergeSceneRoots(scene);
+    const __mp = new URLSearchParams(location.search);
+    const __rmv = __mp.get('rootmerge');
+    const __rootBatch = __rmv === null ? true : !(/^(0|false|off)$/i.test(__rmv));
+    const __mergeStats = mergeSceneRoots(scene, { rootBatch: __rootBatch });
     window.__DEBUG.mergeStats = __mergeStats;
-    console.info('[#115] garden static merge', JSON.stringify(__mergeStats));
-  } catch (e) { console.warn('[#115] garden merge failed, fallback to unmerged', e); }
+    console.info('[#122] garden static merge', JSON.stringify(__mergeStats));
+  } catch (e) { console.warn('[#122] garden merge failed, fallback to unmerged', e); }
 }
 /* #120 建筑远距 HLOD（首帧前）：合批之后为白名单静态根生成单 mesh 顶点色代理，远距降 draw call；
    ?hlod=0 关闭；?hlodDist=105 调进入阈值（退出阈值=进入-13 迟滞，防临界跳变）。 */

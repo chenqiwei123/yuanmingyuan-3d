@@ -10,7 +10,7 @@ import { natureTextures } from './buildings.js?v=38';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（岸线/松树/占位建筑/铺装），glb/草实例/NPC/野生动物/玩法件不参与
-import { mergeSceneRoots, markStatic } from './merge.js?v=1';
+import { mergeSceneRoots, markStatic, mergeGlbRoot } from './merge.js?v=3';
 // #120 建筑远距 HLOD + 远距活动实体裁剪（与 garden 同一套模块；tour 含真实 glb，HLOD 跳过带贴图根）
 import { buildSceneHlod, updateSceneHlod } from './hlod.js?v=1';
 import { createDistanceCuller } from './cull.js?v=1';
@@ -443,10 +443,27 @@ function loadModel(url, x, z, targetHeight) {
     }
     if (gp) gp.refreshPoemSpots(); // glb 碰撞体就绪后重算诗签落点，避开异步模型
     reconcileTourNpcs(); // #78 精模碰撞盒加入后，把被困 NPC 渐进救出并重建穿盒路线
+    let __glbMixer = null;
     if (gltf.animations && gltf.animations.length) {
-      const mixer = new THREE.AnimationMixer(obj);
-      gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
-      mixers.push(mixer);
+      __glbMixer = new THREE.AnimationMixer(obj);
+      gltf.animations.forEach((clip) => __glbMixer.clipAction(clip).play());
+      mixers.push(__glbMixer);
+    }
+    // #122 tour 页 glb（海晏堂/谐奇趣，西洋楼主内容、机位更近）动画安全根级合批，口径同 garden。
+    const __gmp = new URLSearchParams(location.search);
+    const __gRootV = __gmp.get('rootmerge');
+    const __gRootBatch = __gRootV === null ? true : !(/^(0|false|off)$/i.test(__gRootV));
+    const __gDoGlbMerge = !__gmp.has('nomerge') && __gRootBatch && !/^(0|false|off)$/i.test(__gmp.get('glbmerge') || '1');
+    if (__gDoGlbMerge) {
+      try {
+        if (__glbMixer) __glbMixer.update(0.01);
+        const __gm = mergeGlbRoot(obj, { mixer: __glbMixer, clips: gltf.animations || [] });
+        if (window.__DEBUG) {
+          window.__DEBUG.glbMergeStats = window.__DEBUG.glbMergeStats || [];
+          window.__DEBUG.glbMergeStats.push({ id: url, animNodes: __gm.animNodes, animated: __gm.animated, rootAnimated: __gm.rootAnimated, stats: __gm.stats, error: __gm.error });
+        }
+        console.info('[#122] tour glb root merge', url, JSON.stringify({ animNodes: __gm.animNodes, stats: __gm.stats, error: __gm.error }));
+      } catch (e) { console.warn('[#122] tour glb merge failed, keep original', url, e); }
     }
     markGlbDone();
   }, undefined, (err) => {
@@ -988,14 +1005,18 @@ function animate() {
   }
   postFXTour.render();
 }
-/* #115 静态合批（tour 西洋楼页）：首帧前对显式静态根按“同父同材质叶子 Mesh”合并降 draw call；
-   异步 glb（动画）/草实例/NPC/野生动物/玩法件无标记，天然不参与。?nomerge=1 一键关闭用于 A/B 与回退。 */
+/* #122 静态合批（tour 西洋楼页）：sceneId/rootBatch 根走根级按材质合批，其余静态根走 #115 兄弟合批；
+   异步 glb（海晏堂/谐奇趣）在 loadModel 内做动画安全合批。
+   ?nomerge=1 全关；?rootmerge=0 回退旧兄弟合批；?glbmerge=0 关 glb 合批。 */
 if (!new URLSearchParams(location.search).has('nomerge')) {
   try {
-    const __tourMerge = mergeSceneRoots(scene);
+    const __tmp = new URLSearchParams(location.search);
+    const __trmv = __tmp.get('rootmerge');
+    const __tRootBatch = __trmv === null ? true : !(/^(0|false|off)$/i.test(__trmv));
+    const __tourMerge = mergeSceneRoots(scene, { rootBatch: __tRootBatch });
     window.__DEBUG.mergeStats = __tourMerge;
-    console.info('[#115] tour static merge', JSON.stringify(__tourMerge));
-  } catch (e) { console.warn('[#115] tour merge failed, fallback to unmerged', e); }
+    console.info('[#122] tour static merge', JSON.stringify(__tourMerge));
+  } catch (e) { console.warn('[#122] tour merge failed, fallback to unmerged', e); }
 }
 /* #120 tour 建筑远距 HLOD：与 garden 同模块。tour 机位更近（最远预设约 66m、自由环绕 maxDistance=170），
    阈值更保守 enter=78/exit=65；skipTextured 跳过带 PBR 贴图材质的根（真实 glb 海晏堂/谐奇趣本就未打标，双保险）。
