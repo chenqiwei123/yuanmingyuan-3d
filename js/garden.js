@@ -3,9 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=38';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=15';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=8';
+import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=39';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=16';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=9';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=15';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
@@ -718,56 +718,167 @@ function addTreeToChunk(t, x, z) {
   }
   ch.add(t);
 }
-// 背景杂树（退离建筑立面；树冠在上，地面可穿行，不作行走阻挡）
-for (let i = 0; i < 110; i++) {
-  const x = (Math.random() - 0.5) * 240;
-  const z = (Math.random() - 0.5) * 200;
-  // 避让建筑与水面（避免杂树种进湖里，树干从水中伸出）
-  if (nearBuilding(x, z, 1.2) || inWater(x, z)) continue;
-  const kind = Math.random() < 0.15 ? 'blossom' : ['pine', 'plane'][i % 2];
-  const t = makeTree(kind, 0.7 + Math.random() * 0.6);
+/* ============================================================================
+ * #124 历史格局配植（依用户给定的圆明园植物分布考据重做）：
+ *  水畔=旱柳/绦柳 + 碧桃（桃柳相间、枝条拂水）；山体=油松/侧柏/圆柏片植；
+ *  纪念与寺庙（安佑宫/鸿慈永祜/正觉寺等）=油松+柏成片、古树偏大；
+ *  西洋楼=国槐骨干 + 柏/松规整行列；庭院=玉兰/海棠/丁香/梧桐/石榴精细孤植；
+ *  村落=桃/柳/槐；背景与墙外=松柏常绿基调 + 槐/桃点缀。
+ *  全部走 addTreeToChunk 根级合批（#122），不进碰撞、不遮正立面。
+ * ========================================================================== */
+function plantTree(kind, x, z, s) {
+  const t = makeTree(kind, s);
   t.position.set(x, 0, z);
+  t.rotation.y = Math.random() * Math.PI * 2;
   addTreeToChunk(t, x, z);
 }
-// 水岸垂柳环
+function avoidROf(p) {
+  const z = avoidZones.find((a) => a.X === p.X && a.Z === p.Z);
+  return z ? z.r : 9;
+}
+// 以景点为中心的环形簇植；kindFn 可为字符串或 ()=>kind；自动避让建筑/水面。
+// clearFront=true 时避开正南（+Z，主立面/标准机位方向）±56° 中轴视廊，避免大树遮挡正殿/喷泉。
+function ringPlant(p, count, kindFn, rMin, rMax, sMin, sMax, pad = 0, clearFront = false) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    if (clearFront && Math.sin(a) > 0.55 && Math.abs(Math.cos(a)) < 0.83) continue;
+    const rr = avoidROf(p) + rMin + Math.random() * (rMax - rMin);
+    const x = p.X + Math.cos(a) * rr, z = p.Z + Math.sin(a) * rr;
+    if (nearBuilding(x, z, pad) || inWater(x, z)) continue;
+    const kind = typeof kindFn === 'function' ? kindFn() : kindFn;
+    plantTree(kind, x, z, sMin + Math.random() * (sMax - sMin));
+  }
+}
+
+/* —— ① 湖岸桃柳带：每水体一圈，柳为主、桃相间，种在石驳岸外陆地（桃柳相间）—— */
 waterBodies.forEach((wb) => {
-  const n = 7;
+  const n = Math.round(wb.r * 1.05);
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
-    const rr = wb.r * 1.12;
+    const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.24;
+    const rr = wb.r * (1.16 + Math.random() * 0.15); // 石岸外缘(≈1.18r)之外
     const x = wb.x + Math.cos(a) * rr * wb.sx;
     const z = wb.z + Math.sin(a) * rr * wb.sz;
-    if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
-    const t = makeTree('willow', 0.8 + Math.random() * 0.4);
-    t.position.set(x, 0, z);
-    addTreeToChunk(t, x, z);
+    if (nearBuilding(x, z, 0.3) || inWater(x, z)) continue;
+    const kind = Math.random() < 0.3 ? 'peach' : 'willow';
+    plantTree(kind, x, z, (kind === 'willow' ? 0.85 : 0.72) + Math.random() * 0.42);
   }
 });
-// 点位配树：寺/庙松柏，村/山杂树（村落配花树），临水垂柳；退到台基/配殿外缘之外，不遮正立面
+
+/* —— ② 山体松柏群植（西峰秀色/武陵春色/狮子林/线法山），片植群植表现山石高耸 —— */
+['xifengxiuse', 'wulingchunse', 'shizilin', 'xianfashan'].forEach((id) => {
+  const p = spotPos[id];
+  if (!p) return;
+  ringPlant(p, 16, () => (Math.random() < 0.55 ? 'pine' : 'cypress'), 5, 20, 0.95, 1.6, 0.1);
+});
+
+/* —— ③ 纪念/寺庙/佛城：松柏成片，古树偏大（安佑宫/鸿慈永祜/正觉寺为重点）—— */
 SCENES.forEach((s) => {
-  const p = spotPos[s.id];
   const sp = classifyScene(s);
-  const zone = avoidZones.find((a) => a.X === p.X && a.Z === p.Z);
-  const baseR = zone ? zone.r : 9;
-  let kind = 'pine';
-  if (sp.variant === 'village') kind = Math.random() < 0.55 ? 'blossom' : 'plane';
-  else if (['mountain', 'garden'].includes(sp.variant)) kind = 'plane';
-  else if (sp.variant === 'waterside' || sp.variant === 'island') kind = 'willow';
-  else if (['temple', 'memorial'].includes(sp.variant)) kind = 'pine';
-  // 村落/山景配 2 棵，其余 1 棵；角度错开，避免都落在正立面
-  const count = sp.variant === 'village' ? 2 : 1;
-  for (let k = 0; k < count; k++) {
-    const ang = Math.random() * Math.PI * 2 + k * 2.1;
-    const off = baseR + 2.2 + Math.random() * 2.6;
-    const x = p.X + Math.cos(ang) * off;
-    const z = p.Z + Math.sin(ang) * off;
-    if (!nearBuilding(x, z, 0) && !inWater(x, z)) {
-      const t = makeTree(kind, 0.6 + Math.random() * 0.4);
-      t.position.set(x, 0, z);
-      addTreeToChunk(t, x, z);
-    }
+  const p = spotPos[s.id];
+  if (!p) return;
+  const isMem = sp.variant === 'memorial';
+  const isTemple = sp.variant === 'temple' || sp.variant === 'fortress';
+  if (isMem || isTemple) {
+    const major = ['hongciyonghu', 'anyougong', 'zhengjuesi'].includes(s.id);
+    ringPlant(p, major ? 22 : 12, () => (Math.random() < 0.5 ? 'pine' : 'cypress'),
+      2.5, major ? 12 : 8, major ? 0.95 : 0.8, major ? 1.7 : 1.35, 0, true);
+    if (major) ringPlant(p, 6, () => (Math.random() < 0.5 ? 'cypress' : 'pine'), 3, 10, 1.5, 2.0, 0, true);
   }
 });
+// 安佑宫/鸿慈永祜 南侧（+Z）大片松林，庄严肃穆；分植正殿中轴两侧（|dx|>15），
+// 既成“南部松林”之势，又留正南中轴视廊，不遮挡正殿与御道。
+['anyougong', 'hongciyonghu'].forEach((id) => {
+  const p = spotPos[id];
+  if (!p) return;
+  for (let i = 0; i < 24; i++) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const x = p.X + side * (15 + Math.random() * 18);
+    const z = p.Z + 8 + Math.random() * 26;
+    if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
+    plantTree(Math.random() < 0.6 ? 'pine' : 'cypress', x, z, 0.95 + Math.random() * 0.65);
+  }
+});
+
+/* —— ④ 西洋楼：国槐骨干 + 柏/松规整行列（西洋楼景区推测国槐为骨干树种）—— */
+SCENES.forEach((s) => {
+  const sp = classifyScene(s);
+  const p = spotPos[s.id];
+  if (!p || sp.variant !== 'western') return;
+  const major = ['haiyantang', 'xieqiqu', 'dashuifa', 'yuanyingguan'].includes(s.id);
+  ringPlant(p, major ? 10 : 6, () => {
+    const r = Math.random();
+    return r < 0.6 ? 'locust' : (r < 0.82 ? 'cypress' : 'pine');
+  }, 2.5, 8, 0.85, 1.4, 0, true);
+});
+// 西洋楼片区北侧（X 55–108 / Z -95–-80，殿宇后方）补国槐/柏作背景骨干林，避免在正南机位前景挡喷泉
+for (let i = 0; i < 30; i++) {
+  const x = 55 + Math.random() * 53;
+  const z = -95 + Math.random() * 15;
+  if (nearBuilding(x, z, 0.6) || inWater(x, z)) continue;
+  const r = Math.random();
+  plantTree(r < 0.55 ? 'locust' : (r < 0.8 ? 'cypress' : 'pine'), x, z, 0.9 + Math.random() * 0.6);
+}
+
+/* —— ⑤ 村落：桃/柳/槐（北远山村“万柳”水溪意象、杏花春馆、多稼如云）—— */
+['beiyuanshancun', 'xinghuachunguan', 'duojiaruyun'].forEach((id) => {
+  const p = spotPos[id];
+  if (!p) return;
+  ringPlant(p, 14, () => {
+    const r = Math.random();
+    return r < 0.3 ? 'peach' : (r < 0.7 ? 'willow' : 'locust');
+  }, 2, 11, 0.8, 1.35, 0.2);
+});
+
+/* —— ⑥ 水畔/岛景点：岛上与岸畔补柳+桃（九洲清晏/蓬岛瑶台/海岳开襟等）—— */
+SCENES.forEach((s) => {
+  const sp = classifyScene(s);
+  const p = spotPos[s.id];
+  if (!p || !['waterside', 'island'].includes(sp.variant)) return;
+  ringPlant(p, 4, () => (Math.random() < 0.62 ? 'willow' : 'peach'), 2, 7, 0.75, 1.25, 0);
+});
+
+/* —— ⑦ 庭院：玉兰/海棠/丁香/梧桐/石榴精细孤植；碧桐书院专种梧桐 —— */
+const COURT_VARIANTS = ['hall', 'garden', 'pavilion', 'library', 'theatre', 'cross'];
+const COURT_PALETTE = ['magnolia', 'crabapple', 'lilac', 'phoenix', 'pomegranate', 'locust'];
+SCENES.forEach((s) => {
+  const sp = classifyScene(s);
+  const p = spotPos[s.id];
+  if (!p || !COURT_VARIANTS.includes(sp.variant)) return;
+  const n = sp.variant === 'garden' ? 2 : 1;
+  for (let k = 0; k < n; k++) {
+    const a = Math.random() * Math.PI * 2 + k * 2.3;
+    if (Math.sin(a) > 0.55 && Math.abs(Math.cos(a)) < 0.83) continue; // 留正南中轴视廊
+    const rr = avoidROf(p) + 1.6 + Math.random() * 2.6;
+    const x = p.X + Math.cos(a) * rr, z = p.Z + Math.sin(a) * rr;
+    if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
+    const kind = s.id === 'bitongshuyuan' ? 'phoenix'
+      : COURT_PALETTE[(Math.random() * COURT_PALETTE.length) | 0];
+    plantTree(kind, x, z, 0.7 + Math.random() * 0.45);
+  }
+});
+
+/* —— ⑧ 背景杂树：近水偏柳桃、其余松柏/槐/阔叶，退离建筑与水面 —— */
+function nearestWaterDist(x, z) {
+  let d = Infinity;
+  for (const wb of waterBodies) {
+    const ex = (x - wb.x) / wb.sx, ez = (z - wb.z) / wb.sz;
+    d = Math.min(d, Math.sqrt(ex * ex + ez * ez) - wb.r);
+  }
+  return d;
+}
+for (let i = 0; i < 120; i++) {
+  const x = (Math.random() - 0.5) * 240;
+  const z = (Math.random() - 0.5) * 200;
+  if (nearBuilding(x, z, 1.2) || inWater(x, z)) continue;
+  const dW = nearestWaterDist(x, z);
+  let kind;
+  if (dW < 12) kind = Math.random() < 0.55 ? 'willow' : 'peach';
+  else {
+    const r = Math.random();
+    kind = r < 0.34 ? 'pine' : r < 0.5 ? 'cypress' : r < 0.72 ? 'locust' : r < 0.88 ? 'plane' : 'blossom';
+  }
+  plantTree(kind, x, z, 0.7 + Math.random() * 0.6);
+}
 for (let i = 0; i < 26; i++) {
   const r = makeRock(0.6 + Math.random() * 0.9);
   r.position.set((Math.random() - 0.5) * 220, 0.3, (Math.random() - 0.5) * 180);
@@ -830,7 +941,9 @@ function runWall(axis, fixed, range, gates = []) {
     const z = (Math.random() - 0.5) * 340;  // ±170
     if (Math.abs(x) < 126 && Math.abs(z) < 103) continue; // 仅围墙外侧环带
     if (Math.abs(x) > 222 || Math.abs(z) > 182) continue; // 地面 460×380 内
-    const kind = Math.random() < 0.12 ? 'blossom' : (Math.random() < 0.5 ? 'pine' : 'plane');
+    // #124 墙外林带以松柏常绿为基调，间杂国槐/阔叶与少量桃，形成深绿背景林
+    const rk = Math.random();
+    const kind = rk < 0.42 ? 'pine' : rk < 0.62 ? 'cypress' : rk < 0.82 ? 'locust' : rk < 0.92 ? 'plane' : 'peach';
     const t = makeTree(kind, 1.0 + Math.random() * 0.9);
     t.position.set(x, 0, z);
     t.rotation.y = Math.random() * Math.PI * 2;
@@ -838,6 +951,25 @@ function runWall(axis, fixed, range, gates = []) {
     placed++;
   }
 })();
+
+/* —— ⑨ 历史点名“苍松”点景（依用户给定考据，追加在①–⑧之后，不改变既有分区布局）：
+ *  廓然大公（双鹤斋，北部大池园林）、海岳开襟（长春园圆岛，松柳相间）、
+ *  含经堂（长春园中心大岛殿组外围）、凤麟洲东山（绮春园水洲）——
+ *  这几景在形制分类上属湖景/岛/寝宫，常规分区以柳桃或庭院花树为主，此处补油松/侧柏/圆柏，
+ *  还原“……廓然大公、月地云居，以及长春园的海岳开襟、含经堂，绮春园的凤麟洲东山、问月楼等处，
+ *  也是种植苍松的典型区域”。月地云居为寺庙已由③覆盖；问月楼无独立景 id，其苍松意象由
+ *  凤麟洲东山与月地云居一带松柏群就近承载。仍走 addTreeToChunk 合批、避让建筑水面、留正南中轴视廊。 —— */
+[
+  { id: 'kuorandagong', n: 14, rMin: 4, rMax: 14, sMin: 0.95, sMax: 1.5 },
+  { id: 'haiyuekaijin', n: 12, rMin: 2, rMax: 8,  sMin: 0.9,  sMax: 1.45 },
+  { id: 'hanjingtang',   n: 12, rMin: 4, rMax: 12, sMin: 0.9,  sMax: 1.4 },
+  { id: 'fenglinzhou',  n: 14, rMin: 4, rMax: 14, sMin: 0.95, sMax: 1.5 }
+].forEach((cfg) => {
+  const p = spotPos[cfg.id];
+  if (!p) return;
+  ringPlant(p, cfg.n, () => (Math.random() < 0.6 ? 'pine' : 'cypress'),
+    cfg.rMin, cfg.rMax, cfg.sMin, cfg.sMax, 0.2, true);
+});
 
 /* ---------- #87b 宫门 / 三园分界 / 码头（依官网《圆明园导览图》定位；纯视觉，不进碰撞） ---------- */
 function addGateLabel(name, x, z, y = 8.8) {
@@ -942,11 +1074,13 @@ if (grassWindMat) applyGrassWind(grassWindMat, { amp: 0.055 });
 // #108 画质档位（自动/高/中/低）：像素比/阴影/Bloom/草密度/雨粒子，localStorage 记忆；控制台 __DEBUG.quality
 const quality = createQualityManager({ renderer, scene, postFX, grassField, weather, sun });
 
-/* ---------- #67 荷塘水生植物（荷叶/荷花/芦苇/浮萍/莲藕，沿四湖岸线与浅水区） ---------- */
+/* ---------- #67 荷塘水生植物（荷叶/荷花/浮萍/莲藕，沿湖岸线与浅水区） ----------
+   #124 应需求移除池塘边过高的芦苇/香蒲（1.5–2.2m，压石驳岸、显突兀），reed:0；
+   低矮的荷叶/荷花/浮萍/莲藕保留，岸线整洁。 */
 const aquaticPlants = createAquaticPlants(waterBodies, {
   inHole: inWaterHole,
   nearBuilding,
-  lotus: 16, leaf: 50, reed: 48, duck: 280, root: 4
+  lotus: 16, leaf: 50, reed: 0, duck: 280, root: 4
 });
 scene.add(aquaticPlants);
 

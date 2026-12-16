@@ -824,7 +824,10 @@ export function createAquaticPlants(waterBodies, {
   budMesh.userData.kind = 'lotusBud'; // #92 验收标记
   group.add(budStemMesh, budMesh);
 
-  /* —— 芦苇（岸线浅水；#110 写实穗/叶 + GPU 风动，根部固定、穗尖轻摆） —— */
+  /* —— 芦苇（岸线浅水；#110 写实穗/叶 + GPU 风动，根部固定、穗尖轻摆）。
+     #124 应需求默认关闭：池塘边 1.5–2.2m 的高芦苇/香蒲在整洁石驳岸与荷花间显突兀、格格不入，
+     garden/tour 均传 reed:0；几何与风动代码保留，需要时传正数即可恢复。 —— */
+  if (reed > 0) {
   const reedGeo = makeReedGeometry();
   const reedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
   reedMat.onBeforeCompile = (shader) => {
@@ -862,6 +865,7 @@ export function createAquaticPlants(waterBodies, {
     if (sh) sh.uniforms.uTime.value = performance.now() * 0.001;
   };
   group.add(reedMesh);
+  }
 
   /* —— 莲藕（浅滩半埋，横放藕节） —— */
   const rootGeo = makeLotusRootGeometry();

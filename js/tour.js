@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=15';
-import { makeGrassTexture, createGrassField, createAquaticPlants, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=8';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=16';
+import { makeGrassTexture, createGrassField, createAquaticPlants, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=9';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=15';
-import { natureTextures } from './buildings.js?v=38';
+import { makeTree } from './buildings.js?v=39';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（岸线/松树/占位建筑/铺装），glb/草实例/NPC/野生动物/玩法件不参与
@@ -388,32 +388,74 @@ function inLake(x, z) {
   const ex = (x + 22) / 34, ez = (z - 48) / 34;
   return ex * ex + ez * ez < 1;
 }
-
-/* 线法松：退离建筑立面与湖面，散布到外围空白带；树冠在上方，地面可穿行，不作行走阻挡 */
-const pineMat = new THREE.MeshStandardMaterial({ color: 0x355c3f, roughness: 0.9, map: natureTextures.leaf });
-const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x41704c, roughness: 0.9, map: natureTextures.leaf });
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1, map: natureTextures.bark, bumpMap: natureTextures.bark, bumpScale: 0.04 });
-function makePine(s, alt = false) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.2, 6), trunkMat);
-  trunk.position.y = 0.6;
-  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 7), alt ? pineMat2 : pineMat);
-  crown.position.y = 2.6;
-  g.add(trunk, crown);
-  g.scale.setScalar(s);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
+// 距 tour 湖中心的归一化半径（1.0=水际线，1.18~1.34=柳桃岸带）
+function lakeN(x, z) {
+  const ex = (x + 22) / 34, ez = (z - 48) / 34;
+  return Math.sqrt(ex * ex + ez * ez);
 }
+
+/* #124 西洋楼配植（与 garden 同一套历史格局树种模型 makeTree）：
+   湖岸桃柳带（柳为主、桃相间）；西洋楼建筑群周边国槐骨干 + 柏/松；外围松柏常绿背景林。
+   树冠在上、地面可穿行，不作行走阻挡。
+   合批：与 garden addTreeToChunk 同一套 #122 40m 网格 rootBatch 分块——每棵树若各自
+   scene.add(markStatic)，mergeSceneRoots 只按顶层根逐个合批、不跨根，树数翻倍后
+   static-other draw call 线性上涨；归入 chunk 后块内跨树按共享材质合并，并保留视锥裁剪粒度。
+   chunk 只打 rootBatch、不打 staticRoot，避免被 HLOD 当建筑根生成代理。 */
+const __tourTreeChunks = new Map();
+function addTourTreeToChunk(t, x, z) {
+  const CELL = 40;
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  const key = cx + ',' + cz;
+  let ch = __tourTreeChunks.get(key);
+  if (!ch) {
+    ch = new THREE.Group();
+    ch.name = 'tourTreeChunk_' + key;
+    ch.userData.rootBatch = true;
+    scene.add(ch);
+    __tourTreeChunks.set(key, ch);
+  }
+  ch.add(t);
+}
+function plantTourTree(kind, x, z, s) {
+  const t = makeTree(kind, s);
+  t.position.set(x, 0, z);
+  t.rotation.y = Math.random() * Math.PI * 2;
+  addTourTreeToChunk(t, x, z);
+}
+// ① 湖岸桃柳带（tour 湖中心 -22,48、半径 34；种在石驳岸外）
+for (let i = 0; i < 46; i++) {
+  const a = (i / 46) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+  const rr = 34 * (1.18 + Math.random() * 0.16);
+  const x = -22 + Math.cos(a) * rr;
+  const z = 48 + Math.sin(a) * rr;
+  if (nearBuilding(x, z) || inLake(x, z)) continue;
+  const kind = Math.random() < 0.3 ? 'peach' : 'willow';
+  plantTourTree(kind, x, z, (kind === 'willow' ? 0.9 : 0.75) + Math.random() * 0.4);
+}
+// ② 西洋楼建筑群周边：国槐骨干 + 柏/松规整点缀（按 buildingSpots 数据驱动）
+buildingSpots.forEach((b) => {
+  for (let i = 0; i < 5; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const rr = b.clear + 2 + Math.random() * 10;
+    const x = b.x + Math.cos(a) * rr, z = b.z + Math.sin(a) * rr;
+    if (nearBuilding(x, z) || inLake(x, z)) continue;
+    const r = Math.random();
+    plantTourTree(r < 0.6 ? 'locust' : (r < 0.82 ? 'cypress' : 'pine'), x, z, 0.85 + Math.random() * 0.5);
+  }
+});
+// ③ 外围背景林：松柏常绿基调 + 国槐/阔叶/少量桃
 let planted = 0, guard = 0;
-while (planted < 82 && guard < 700) {
+while (planted < 90 && guard < 1200) {
   guard++;
   const a = Math.random() * Math.PI * 2;
-  const r = 20 + Math.random() * 95;
+  const r = 24 + Math.random() * 120;
   const x = Math.cos(a) * r, z = Math.sin(a) * r;
-  if (nearBuilding(x, z) || inLake(x, z)) continue;
-  const pine = makePine(0.75 + Math.random() * 0.85, Math.random() < 0.4);
-  pine.position.set(x, 0, z);
-  scene.add(markStatic(pine)); // #115 静态合批标记（树为静态，内部同材质兄弟合并）
+  // 湖岸 n<1.6（水际+柳桃岸带+岸外缓冲）留给柳/桃，松柏背景林退到岸线之外，
+  // 符合“堤岸平地=柳桃、山体背景=松柏”的历史格局，也避免低机位岸线被近景松柏遮挡。
+  if (nearBuilding(x, z) || inLake(x, z) || lakeN(x, z) < 1.6) continue;
+  const rk = Math.random();
+  const kind = rk < 0.4 ? 'pine' : rk < 0.6 ? 'cypress' : rk < 0.8 ? 'locust' : rk < 0.9 ? 'plane' : 'peach';
+  plantTourTree(kind, x, z, 0.8 + Math.random() * 0.8);
   planted++;
 }
 
@@ -542,7 +584,7 @@ const tourWaterBodies = [{ x: -22, z: 48, r: 34, sx: 1, sz: 1 }];
 const aquaticPlantsTour = createAquaticPlants(tourWaterBodies, {
   inHole: null,
   nearBuilding: (x, z) => nearBuilding(x, z),
-  lotus: 10, leaf: 36, reed: 32, duck: 180, root: 3
+  lotus: 10, leaf: 36, reed: 0, duck: 180, root: 3 // #124 移除过高芦苇/香蒲，保留低矮荷/萍
 });
 scene.add(aquaticPlantsTour);
 

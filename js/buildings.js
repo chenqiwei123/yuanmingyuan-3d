@@ -32,6 +32,15 @@ export const M = {
   willow: new THREE.MeshStandardMaterial({ color: 0x55804a, roughness: 0.95 }),
   plane:  new THREE.MeshStandardMaterial({ color: 0x5d8a4e, roughness: 0.95 }),
   blossom:new THREE.MeshStandardMaterial({ color: 0xd9a7b3, roughness: 0.95 }),   // 桃杏粉花
+  /* #124 历史格局树种材质（柳/松为基调，柏/槐/桃伴生，庭院花树） */
+  cypress:  new THREE.MeshStandardMaterial({ color: 0x2c4a38, roughness: 0.96 }), // 侧柏/圆柏：深墨绿、柱状常绿
+  locust:   new THREE.MeshStandardMaterial({ color: 0x4c7a3c, roughness: 0.95 }), // 国槐：浓绿阔冠（西洋楼骨干）
+  peach:    new THREE.MeshStandardMaterial({ color: 0xe793ab, roughness: 0.95 }), // 碧桃/山桃：艳粉（桃柳相间）
+  magnolia: new THREE.MeshStandardMaterial({ color: 0xf3ecdd, roughness: 0.92 }), // 玉兰：白
+  crabapple:new THREE.MeshStandardMaterial({ color: 0xd86a78, roughness: 0.94 }), // 海棠：粉红
+  lilac:    new THREE.MeshStandardMaterial({ color: 0x9a7cc0, roughness: 0.94 }), // 丁香：紫
+  phoenix:  new THREE.MeshStandardMaterial({ color: 0x86b35c, roughness: 0.95 }), // 梧桐：浅绿大叶（碧桐书院）
+  pomegranate:new THREE.MeshStandardMaterial({ color: 0x5f8a44, roughness: 0.95 }),// 石榴：深绿（庭院寓意树）
   western:new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.85 }),
   fence:  new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 1 }),
   skin:   new THREE.MeshStandardMaterial({ color: 0xd9b48c, roughness: 0.85 }),
@@ -2007,59 +2016,104 @@ function jitterGeo(geo, amt = 0.1, seed = 1) {
 
 export function makeTree(kind = 'pine', s = 1) {
   const g = new THREE.Group();
-  cyl(0.16, 0.24, 1.4, M.trunk, 0, 0.7, 0, g);
-  if (kind === 'willow') {
-    // 垂柳：主冠 + 两侧下垂冠，合并为单 mesh，避免一个生硬尖锥
-    const geos = [];
-    const addCone = (r, h, x, y, z, sy = 1, seed = 1) => {
-      const geo = new THREE.ConeGeometry(r, h, 9, 1);
-      jitterGeo(geo, 0.12, seed);
-      geo.scale(1, sy, 1); geo.translate(x, y, z); geos.push(geo);
-    };
-    addCone(1.5, 2.6, 0, 2.9, 0, 1.1, 11);
-    addCone(1.0, 1.9, 0.75, 2.45, 0.3, 1.25, 12);
-    addCone(1.0, 1.9, -0.75, 2.45, -0.2, 1.25, 13);
-    const crown = new THREE.Mesh(mergeGeometries(geos, false), M.willow);
-    geos.forEach((x) => x.dispose());
-    g.add(crown);
-  } else if (kind === 'plane' || kind === 'blossom') {
-    // 阔叶梧桐 / 花树：主冠 + 错落侧冠 + 顶冠，合并为单 mesh，消除单一圆球的卡通感
-    const mat = kind === 'blossom' ? M.blossom : M.plane;
-    const geos = [];
-    const addBall = (r, x, y, z, sy = 0.9, seed = 1) => {
-      const geo = new THREE.SphereGeometry(r, 10, 8);
-      jitterGeo(geo, 0.13, seed);
-      geo.scale(1, sy, 1); geo.translate(x, y, z); geos.push(geo);
-    };
-    addBall(1.40, 0, 2.75, 0, 0.92, 21);
-    addBall(1.00, 0.92, 2.40, 0.28, 0.86, 22);
-    addBall(0.95, -0.86, 2.45, -0.22, 0.88, 23);
-    addBall(0.72, 0.12, 3.45, -0.12, 0.92, 24);
-    addBall(0.78, 0.35, 2.55, -0.78, 0.85, 25);
-    addBall(0.70, -0.45, 2.62, 0.74, 0.85, 26);
+  // #124 历史格局树种：柳/松为绝对基调，柏/槐/桃为伴生，庭院玉兰/海棠/丁香/梧桐/石榴
+  const tallTrunk = kind === 'willow' || kind === 'locust' || kind === 'phoenix';
+  const trunkH = tallTrunk ? 1.9 : 1.45;
+  cyl(0.15, 0.27, trunkH, M.trunk, 0, trunkH / 2, 0, g, 8);
+
+  const finish = (geos, mat) => {
     const crown = new THREE.Mesh(mergeGeometries(geos, false), mat);
     geos.forEach((x) => x.dispose());
     g.add(crown);
-  } else {
-    // 松柏：四层塔形，锥面顶点微扰 + 非均匀缩放/错层旋转，合并为单 mesh（原 3 个完美圆锥像圣诞树）
+  };
+  const addBall = (geos, r, x, y, z, sy, seed, jit = 0.13) => {
+    const geo = new THREE.SphereGeometry(r, 10, 8);
+    jitterGeo(geo, jit, seed);
+    geo.scale(1, sy, 1);
+    geo.translate(x, y, z);
+    geos.push(geo);
+  };
+  const addCone = (geos, r, h, x, y, z, seed, opts = {}) => {
+    const geo = new THREE.ConeGeometry(r, h, opts.seg || 9, 1);
+    jitterGeo(geo, opts.jit ?? 0.09, seed);
+    if (opts.sx || opts.sz) geo.scale(opts.sx || 1, 1, opts.sz || 1);
+    if (opts.ry) geo.rotateY(opts.ry);
+    if (opts.rotX) geo.rotateX(opts.rotX);
+    geo.translate(x, y, z);
+    geos.push(geo);
+  };
+
+  if (kind === 'willow') {
+    // 绦柳/旱柳：圆润伞冠（扁球簇，避免生硬锥板）+ 一圈细密下垂枝条（枝条拂水），浅绿。
+    // 冠与枝分两个同材质 mesh，根级合批时仍按 M.willow 合并，不增加 draw call。
+    const dome = [];
+    addBall(dome, 1.72, 0, 2.95, 0, 0.78, 31, 0.12);
+    addBall(dome, 1.18, 0.92, 2.7, 0.28, 0.8, 32, 0.12);
+    addBall(dome, 1.18, -0.92, 2.7, -0.22, 0.8, 33, 0.12);
+    addBall(dome, 1.02, 0.12, 3.5, -0.12, 0.82, 34, 0.12);
+    addBall(dome, 0.95, 0.3, 2.62, -0.85, 0.78, 35, 0.12);
+    addBall(dome, 0.9, -0.35, 2.66, 0.82, 0.78, 36, 0.12);
+    finish(dome, M.willow);
+    const strands = [];
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + (i % 2) * 0.1;
+      const rr = 1.28 + (i % 4) * 0.15;
+      const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+      const len = 1.0 + ((i * 53) % 10) / 10 * 0.62;
+      // 细锥尖朝下（rotateX(PI)），宽端接伞缘、细端垂向水面；半径小、数量多，呈柔垂丝缕
+      addCone(strands, 0.095, len, x, 2.78 - len / 2, z, 40 + i, { rotX: Math.PI, jit: 0.04, seg: 6 });
+    }
+    finish(strands, M.willow);
+  } else if (kind === 'cypress') {
+    // 侧柏/圆柏（桧柏）：细高柱状常绿，深墨绿；寺庙/山体/古树群
     const geos = [];
     const layers = [
-      { r: 1.34, h: 2.15, y: 1.95, sx: 1.00, sz: 1.00, ry: 0.0, seed: 31 },
-      { r: 1.04, h: 1.88, y: 2.98, sx: 0.96, sz: 1.05, ry: 0.42, seed: 32 },
-      { r: 0.78, h: 1.56, y: 3.88, sx: 1.05, sz: 0.95, ry: 0.88, seed: 33 },
-      { r: 0.50, h: 1.24, y: 4.66, sx: 0.95, sz: 1.04, ry: 1.30, seed: 34 }
+      { r: 0.95, h: 1.7, y: 1.75, sx: 1.0, sz: 1.0, ry: 0.0, seed: 60 },
+      { r: 0.82, h: 1.6, y: 2.75, sx: 0.96, sz: 1.04, ry: 0.4, seed: 61 },
+      { r: 0.66, h: 1.5, y: 3.70, sx: 1.04, sz: 0.96, ry: 0.8, seed: 62 },
+      { r: 0.48, h: 1.35, y: 4.55, sx: 0.95, sz: 1.05, ry: 1.2, seed: 63 },
+      { r: 0.30, h: 1.1, y: 5.25, sx: 1.0, sz: 1.0, ry: 1.6, seed: 64 }
+    ];
+    layers.forEach((L) => addCone(geos, L.r, L.h, (L.seed % 2 ? 0.08 : -0.06), L.y, (L.seed % 3 - 1) * 0.06, L.seed, { sx: L.sx, sz: L.sz, ry: L.ry, jit: 0.07 }));
+    finish(geos, M.cypress);
+  } else if (kind === 'pine') {
+    // 油松：五层不规则塔冠、主干明显、深绿；山体与纪念性空间骨干
+    const geos = [];
+    const layers = [
+      { r: 1.55, h: 1.7, y: 1.95, sx: 1.0, sz: 1.0, ry: 0.0, seed: 70 },
+      { r: 1.32, h: 1.6, y: 2.85, sx: 0.96, sz: 1.05, ry: 0.42, seed: 71 },
+      { r: 1.08, h: 1.5, y: 3.70, sx: 1.05, sz: 0.95, ry: 0.88, seed: 72 },
+      { r: 0.84, h: 1.35, y: 4.45, sx: 0.95, sz: 1.04, ry: 1.30, seed: 73 },
+      { r: 0.58, h: 1.2, y: 5.10, sx: 1.0, sz: 1.0, ry: 1.7, seed: 74 }
     ];
     layers.forEach((L) => {
-      const geo = new THREE.ConeGeometry(L.r, L.h, 9, 1);
-      jitterGeo(geo, 0.10, L.seed);
-      geo.scale(L.sx, 1, L.sz);
-      geo.rotateY(L.ry);
-      geo.translate(0, L.y, 0);
-      geos.push(geo);
+      const ox = (L.seed % 2 ? 0.12 : -0.1) * ((L.seed - 70) + 1) * 0.4;
+      const oz = ((L.seed * 7) % 3 - 1) * 0.12;
+      addCone(geos, L.r, L.h, ox, L.y, oz, L.seed, { sx: L.sx, sz: L.sz, ry: L.ry, jit: 0.1 });
     });
-    const crown = new THREE.Mesh(mergeGeometries(geos, false), M.pine);
-    geos.forEach((x) => x.dispose());
-    g.add(crown);
+    finish(geos, M.pine);
+  } else {
+    // 阔叶/花树：主冠 + 错落侧冠 + 顶冠，按树种调冠幅、高度与颜色
+    const cfg = {
+      plane:       { mat: M.plane,       R: 1.40, y: 2.75, sy: 0.92, seed: 21 },
+      blossom:     { mat: M.blossom,     R: 1.25, y: 2.70, sy: 0.95, seed: 22 },
+      locust:      { mat: M.locust,      R: 1.60, y: 3.00, sy: 0.82, seed: 23 }, // 国槐：宽平浓绿
+      peach:       { mat: M.peach,       R: 1.20, y: 2.70, sy: 0.95, seed: 24 }, // 碧桃/山桃：艳粉
+      magnolia:    { mat: M.magnolia,    R: 1.10, y: 2.75, sy: 0.90, seed: 25 }, // 玉兰：白
+      crabapple:   { mat: M.crabapple,   R: 1.12, y: 2.70, sy: 0.92, seed: 26 }, // 海棠：粉红
+      lilac:       { mat: M.lilac,       R: 1.00, y: 2.55, sy: 0.95, seed: 27 }, // 丁香：紫，偏小
+      phoenix:     { mat: M.phoenix,     R: 1.60, y: 3.05, sy: 0.85, seed: 28 }, // 梧桐：浅绿大冠
+      pomegranate: { mat: M.pomegranate, R: 1.05, y: 2.60, sy: 0.95, seed: 29 }  // 石榴：紧凑深绿
+    }[kind] || { mat: M.plane, R: 1.4, y: 2.75, sy: 0.92, seed: 21 };
+    const { mat, R, y, sy, seed } = cfg;
+    const geos = [];
+    addBall(geos, R, 0, y, 0, sy, seed);
+    addBall(geos, R * 0.72, R * 0.66, y - 0.35, R * 0.2, sy * 0.92, seed + 1);
+    addBall(geos, R * 0.68, -R * 0.62, y - 0.3, -R * 0.16, sy * 0.9, seed + 2);
+    addBall(geos, R * 0.52, R * 0.08, y + 0.72, -R * 0.08, sy * 0.95, seed + 3);
+    addBall(geos, R * 0.56, R * 0.25, y - 0.2, -R * 0.56, sy * 0.86, seed + 4);
+    addBall(geos, R * 0.5, -R * 0.32, y - 0.12, R * 0.52, sy * 0.86, seed + 5);
+    finish(geos, mat);
   }
   g.scale.setScalar(s);
   shadowify(g);
