@@ -14,7 +14,7 @@ import { mergeSceneRoots, markStatic } from './merge.js?v=1';
 let gp = null;
 
 const draco = new DRACOLoader();
-draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+draco.setDecoderPath(new URL('./vendor/three/examples/jsm/libs/draco/gltf/', import.meta.url).href); // #119a 本地化 decoder（兼容 Pages 子路径）
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
 

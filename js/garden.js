@@ -411,7 +411,7 @@ addLakeIsland(72, -34, 28, 17, 0.15);  // #88 v2 含经堂(65.5)-淳化轩(79)�
 
 /* ---------- 真实 glb 模型 ---------- */
 const draco = new DRACOLoader();
-draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+draco.setDecoderPath(new URL('./vendor/three/examples/jsm/libs/draco/gltf/', import.meta.url).href); // #119a 本地化 decoder（兼容 Pages 子路径）
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(draco);
 const mixers = [];
