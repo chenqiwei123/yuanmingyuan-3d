@@ -52,6 +52,65 @@ const SIDE_QUESTS = [
   { key: 'seal', name: '初入园林', goal: 10, get: (s) => s.checkins.length, desc: '打卡 10 处景点' },
 ];
 
+/* ============================================================================
+ * #121a 园居记忆碎片（设计 Skill v1.0 §2.1 核心循环的"理解凭证"）
+ *  - 不是经验值，而是对某一景 / 某一历史瞬间的理解凭证；首次打卡该景即获得；
+ *  - 文案严格取自 assets/data/scenes-data.js 已校准的 A 级考据条目（不臆造），
+ *    insight 为"读懂了什么"的一句话理解点；
+ *  - 首发对齐规约 §4.4"核心八景"：正大光明 / 九洲清晏 / 上下天光 / 杏花春馆 /
+ *    武陵春色 / 多稼如云 / 西峰秀色 / 大水法·西洋楼（西洋楼另含海晏堂，共 9 枚）。
+ *  - 后续轮次扩展：构件级碎片（门 / 兽首 / 喷泉 / 匾额）、特定时辰 / 天气限定碎片。
+ * ========================================================================== */
+const MEMORY_FRAGMENTS = [
+  {
+    id: 'mem_zhengda', sceneId: 'zhengdaguangming', title: '正大光明', era: '乾隆九年 · 1744', tag: '前朝正殿',
+    text: '大宫门内四十景之首，清帝在圆明园的前朝。正殿面阔七间、进深五间，前后出廊，灰瓦卷棚歇山顶；殿内悬雍正御书"正大光明"匾，东壁《周书·无逸》、西壁《豳风图》，殿后寿山列笋石。',
+    insight: '读懂"前朝"：这里是听政、宴请王公外藩的国家体面所在，"正大光明"四字是治国理想的匾额化表达。',
+  },
+  {
+    id: 'mem_jiuzhou', sceneId: 'jiuzhou', title: '九洲清晏', era: '乾隆九年 · 1744', tag: '帝后寝宫',
+    text: '前湖与后湖之间的大岛，东西约 234 米、南北约 116 米。中轴三进大殿：圆明园殿五楹、奉三无私殿七楹、九洲清晏殿七楹；东为天地一家春（道光出生处），西为乐安和（乾隆寝宫）。岛南以金鳌、玉蝀二桥连岸。',
+    insight: '读懂"九洲清晏"：以九洲大地、河清海晏命名寝宫，是把"天下升平"的政治理想安放在帝后起居的中轴上。',
+  },
+  {
+    id: 'mem_shangxia', sceneId: 'shangxiatiantian', title: '上下天光', era: '乾隆九年 · 1744', tag: '后湖观景楼',
+    text: '后湖北岸，两层楼阁伸入水面，楼下敞厅、楼上观景楼，周以回廊曲桥，倒影完整映于湖面；岸边垂柳湖石。',
+    insight: '读懂"上下天光"：楼与倒影上下相接，园林借水面把天空与建筑合成一幅画，是"借景"与倒影美学的范本。',
+  },
+  {
+    id: 'mem_xinghua', sceneId: 'xinghuachunguan', title: '杏花春馆', era: '乾隆九年 · 1744', tag: '田园村景',
+    text: '后湖西北角环湖九岛之一，南北约 205 米、东西约 135 米，山体四面围合、中为谷地。矮屋疏篱、东西参错，环植文杏，春深花发烂然如霞；前辟小圃，杂莳蔬蓏，识野田村落景象。',
+    insight: '读懂"杏花春馆"：皇家园林刻意经营"村野"，是帝王在禁苑里体验农桑野趣、寄托重农理念的田园意象。',
+  },
+  {
+    id: 'mem_wuling', sceneId: 'wulingchunse', title: '武陵春色', era: '康熙五十九年始建', tag: '桃源意境',
+    text: '万方安和东北，原名桃花坞。四面堆山环抱、溪流环岛，以秦人古洞为入口，穿狭窄石洞后豁然开朗；核心主殿乐善堂，少年乾隆曾在此读书三年。',
+    insight: '读懂"武陵春色"：它把《桃花源记》的"山重水复—豁然开朗"做成可走的空间叙事，是文学意境的园林化。',
+  },
+  {
+    id: 'mem_duojia', sceneId: 'duojiaruyun', title: '多稼如云', era: '乾隆九年 · 1744', tag: '劝农稻田',
+    text: '圆明园北面、鱼跃鸢飞之西。正殿五楹，周围为稻田。',
+    insight: '读懂"多稼如云"：殿宇环以稻田，"多稼"即茂盛的庄稼，是帝王观稼、劝农、体察农时的一处实景。',
+  },
+  {
+    id: 'mem_xifeng', sceneId: 'xifengxiuse', title: '西峰秀色', era: '乾隆九年 · 1744', tag: '仿庐山山景',
+    text: '圆明园北面，南舍卫城、北北远山村，号称"园中小庐山"，仿江西庐山改建；后垣花港观鱼仿杭州西湖，七夕在此设巧宴盛会；西北石山摩写庐山，山有三仙洞。',
+    insight: '读懂"西峰秀色"：一园之内仿庐山、西湖两处名胜，是"移天缩地在君怀"的写仿造园手法。',
+  },
+  {
+    id: 'mem_dashuifa', sceneId: 'dashuifa', title: '大水法', era: '乾隆五十一年 · 1786 铜版画', tag: '西洋楼 · 巴洛克水法',
+    text: '巴洛克石龛式水法，贝壳纹山花与涡卷雕饰；菊花式大水池中设猎狗逐鹿喷泉，两侧各一座十三级喷水塔。今天人们熟悉的大水法残石，其实只是当年一座喷泉的背景墙。',
+    insight: '读懂"大水法"：残柱不是喷泉本体，而是背景石龛；它代表西洋传教士带来的水法机械与巴洛克石雕，而非单纯的"废墟"。',
+  },
+  {
+    id: 'mem_haiyantang', sceneId: 'haiyantang', title: '海晏堂', era: '乾隆二十四年 · 1759 建成', tag: '西洋楼 · 水力钟',
+    text: '西洋楼最精巧的一座，蒋友仁监造水法。堂前水力钟以十二兽首按时辰喷水，午时十二兽首一齐喷水，最为壮观；"海晏河清"寓意天下太平。',
+    insight: '读懂"海晏堂"：十二兽首既是计时水力装置，也是中西合璧的生肖符号；兽首的流失与回归，正是近代文物流散史的缩影。',
+  },
+];
+const MEMORY_BY_SCENE = {};
+MEMORY_FRAGMENTS.forEach((m) => { MEMORY_BY_SCENE[m.sceneId] = m; });
+
 (function injectGpStyle(){
   if (document.getElementById('gp-style')) return;
   var st = document.createElement('style');
@@ -71,7 +130,36 @@ const SIDE_QUESTS = [
     '.gp-achv-tag{font-size:11px;letter-spacing:3px;color:#c9a35c;}',
     '.gp-achv-name{font-size:19px;font-weight:800;color:#f6e3b0;margin:2px 0;}',
     '.gp-achv-desc{font-size:12.5px;color:#cfc8b4;}',
-    '.gp-toast-poem{border-color:rgba(243,217,139,.75) !important;color:#f6e3b0 !important;}'
+    '.gp-toast-poem{border-color:rgba(243,217,139,.75) !important;color:#f6e3b0 !important;}',
+    /* #121a 园居记忆碎片：揭示卡 + 图鉴面板 + 计数徽章 */
+    '.gp-codex-badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:#a8332a;color:#ffe9b0;font-size:10.5px;line-height:16px;text-align:center;font-weight:700;}',
+    '.gp-memory{position:fixed;left:50%;top:13%;transform:translate(-50%,-18px);z-index:9998;opacity:0;pointer-events:none;transition:all .5s cubic-bezier(.2,.9,.3,1.2);width:min(440px,88vw);}',
+    '.gp-memory.show{opacity:1;transform:translate(-50%,0);}',
+    '.gp-memory-card{padding:16px 20px 14px;border-radius:16px;background:linear-gradient(150deg,rgba(46,38,20,.98),rgba(22,30,26,.98));border:1px solid rgba(243,217,139,.75);box-shadow:0 16px 50px rgba(0,0,0,.6),0 0 30px rgba(243,217,139,.18);}',
+    '.gp-memory-tag{font-size:11px;letter-spacing:3px;color:#c9a35c;}',
+    '.gp-memory-title{font-size:21px;font-weight:800;color:#f6e3b0;margin:3px 0 2px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}',
+    '.gp-memory-era{font-size:11.5px;color:#b9a878;font-weight:600;letter-spacing:1px;}',
+    '.gp-memory-text{font-size:12.5px;line-height:1.7;color:#ddd6c2;margin:8px 0;}',
+    '.gp-memory-insight{font-size:12.5px;line-height:1.65;color:#f0d98c;background:rgba(201,163,92,.12);border-left:3px solid #c9a35c;border-radius:0 8px 8px 0;padding:7px 10px;}',
+    '.gp-memory-hint{margin-top:9px;font-size:11px;color:#9a927c;text-align:right;}',
+    '.gp-codex{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(8,12,10,.66);backdrop-filter:blur(3px);padding:18px;pointer-events:auto;}',
+    '.gp-codex.show{display:flex;}',
+    '.gp-codex-panel{width:min(880px,96vw);max-height:88vh;display:flex;flex-direction:column;border-radius:18px;background:linear-gradient(160deg,#222b25,#161d19);border:1px solid rgba(201,163,92,.5);box-shadow:0 24px 80px rgba(0,0,0,.7);overflow:hidden;}',
+    '.gp-codex-head{display:flex;align-items:center;gap:14px;padding:15px 20px;border-bottom:1px solid rgba(201,163,92,.28);}',
+    '.gp-codex-head h3{margin:0;font-size:19px;color:#f6e3b0;letter-spacing:2px;}',
+    '.gp-codex-prog{font-size:12.5px;color:#c9a35c;}',
+    '.gp-codex-close{margin-left:auto;width:34px;height:34px;border-radius:9px;border:1px solid rgba(201,163,92,.4);background:rgba(255,255,255,.05);color:#e8d9a8;font-size:18px;cursor:pointer;line-height:1;}',
+    '.gp-codex-close:hover{background:rgba(201,163,92,.2);}',
+    '.gp-codex-grid{overflow-y:auto;padding:16px 20px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}',
+    '.gp-mem-card{border-radius:12px;padding:12px 14px;border:1px solid rgba(201,163,92,.3);background:rgba(255,255,255,.03);}',
+    '.gp-mem-card.got{border-color:rgba(243,217,139,.65);background:linear-gradient(160deg,rgba(201,163,92,.14),rgba(255,255,255,.02));}',
+    '.gp-mem-card.locked{opacity:.62;filter:grayscale(.6);}',
+    '.gp-mem-card h4{margin:0 0 3px;font-size:15.5px;color:#f3e2b0;display:flex;align-items:center;gap:8px;}',
+    '.gp-mem-era{font-size:10.5px;color:#b3a374;letter-spacing:1px;}',
+    '.gp-mem-card p{margin:7px 0 0;font-size:11.8px;line-height:1.62;color:#d2ccb8;}',
+    '.gp-mem-ins{margin-top:7px;font-size:11.5px;line-height:1.55;color:#e9d489;border-left:2px solid #c9a35c;padding-left:8px;}',
+    '.gp-mem-lock{font-size:12px;color:#9a927c;margin-top:8px;}',
+    '.gp-mem-seal{width:22px;height:22px;flex:0 0 22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;background:linear-gradient(135deg,#a8332a,#7c1f18);color:#f6e3b0;border:1px solid #e8c878;}'
   ].join('\n');
   document.head.appendChild(st);
 })();
@@ -139,13 +227,33 @@ function loadSave(key = SAVE_KEY) {
   try {
     const raw = localStorage.getItem(key);
     if (raw) return Object.assign({
-      checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [],
+      checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [], memories: [],
     }, JSON.parse(raw));
   } catch (_) { /* 隐私模式等场景下静默降级 */ }
-  return { checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [] };
+  return { checkins: [], talks: 0, questStep: 0, muted: false, introSeen: false, achievements: [], poems: [], memories: [] };
 }
 function persist(save) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (_) {}
+}
+
+/* #121a 园居记忆跨页共享：garden/tour 各自独立存档（任务/诗签/打卡），
+   但“园居记忆碎片”是统一核心货币，用独立 key 在两页间合并，避免图鉴进度被拆成两份。 */
+const MEMORY_SHARED_KEY = 'ymy_memories_v1';
+function readSharedMemories() {
+  try {
+    const a = JSON.parse(localStorage.getItem(MEMORY_SHARED_KEY) || '[]');
+    return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : [];
+  } catch (_) { return []; }
+}
+function writeSharedMemories(ids) {
+  try { localStorage.setItem(MEMORY_SHARED_KEY, JSON.stringify(Array.from(new Set(ids || [])))); } catch (_) {}
+}
+// 把共享记忆库并入本页存档，并把本页已有记忆回写共享（兼容旧档迁移）
+function syncMemoriesFromShared(save) {
+  const merged = Array.from(new Set([...readSharedMemories(), ...(Array.isArray(save.memories) ? save.memories : [])]));
+  save.memories = merged;
+  writeSharedMemories(merged);
+  return merged;
 }
 
 export function createGameplay(opts = {}) {
@@ -161,6 +269,8 @@ export function createGameplay(opts = {}) {
 
   const save = loadSave(saveKey);
   function persist(s) { try { localStorage.setItem(saveKey, JSON.stringify(s)); } catch (_) {} }
+  syncMemoriesFromShared(save); // #121a 跨页合并园居记忆（并迁移旧档）
+  persist(save);
   const interactables = [];
   const floaters = [];
   let current = null;
@@ -202,6 +312,7 @@ export function createGameplay(opts = {}) {
           <span class="gp-count gp-count-poem" id="gp-count-poem">诗签 0/10</span>
         </div>
         <div class="gp-mini-btns">
+          <button class="gp-mini-btn" id="gp-codex" type="button">记忆图鉴<span class="gp-codex-badge" id="gp-codex-count">0/9</span></button>
           <button class="gp-mini-btn" id="gp-sound" type="button">音效 开</button>
           <button class="gp-mini-btn" id="gp-help" type="button">操作</button>
         </div>
@@ -241,6 +352,27 @@ export function createGameplay(opts = {}) {
 
     <button class="gp-touch-interact" id="gp-touch-interact" type="button">互动</button>
 
+    <div class="gp-memory" id="gp-memory">
+      <div class="gp-memory-card">
+        <div class="gp-memory-tag">园居记忆 · 理解凭证</div>
+        <div class="gp-memory-title"><span id="gp-mem-title"></span><span class="gp-memory-era" id="gp-mem-era"></span></div>
+        <div class="gp-memory-text" id="gp-mem-text"></div>
+        <div class="gp-memory-insight" id="gp-mem-insight"></div>
+        <div class="gp-memory-hint">已收入「记忆图鉴」 · 点击任意处收起</div>
+      </div>
+    </div>
+
+    <div class="gp-codex" id="gp-codex-panel">
+      <div class="gp-codex-panel">
+        <div class="gp-codex-head">
+          <h3>园居记忆图鉴</h3>
+          <span class="gp-codex-prog" id="gp-codex-prog"></span>
+          <button class="gp-codex-close" id="gp-codex-close" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="gp-codex-grid" id="gp-codex-grid"></div>
+      </div>
+    </div>
+
     <div class="gp-intro" id="gp-intro" style="display:none">
       <div class="gp-intro-card">
         <h2>圆明园 · 生活漫游</h2>
@@ -248,7 +380,7 @@ export function createGameplay(opts = {}) {
         <ul>
           <li><b>移动</b>：WASD / 左摇杆，Shift 奔跑（消耗体力），C 蹲下，Z 趴下，空格跳跃</li>
           <li><b>交互</b>：靠近景点、人物或摊位，按 <b>E</b>（手机点“互动”）打卡、交谈、逛摊</li>
-          <li><b>目标</b>：跟随左上任务寻访正大光明 → 九洲清晏 → 鸿慈永祜 → 海晏堂，集齐 94 景印章</li>
+          <li><b>目标</b>：跟随左上任务寻访正大光明 → 九洲清晏 → 鸿慈永祜 → 海晏堂，集齐 94 景印章；首次到访核心八景可获得「园居记忆」，在右上「记忆图鉴」读懂每一处的考据与寓意</li>
           <li><b>视角</b>：拖拽画面转视角，滚轮 / 双指缩放</li>
         </ul>
         <button class="gp-intro-btn" id="gp-intro-start" type="button">开始游览</button>
@@ -271,6 +403,11 @@ export function createGameplay(opts = {}) {
   const elIntro = $('gp-intro');
   const elTouchInteract = $('gp-touch-interact');
   const elSound = $('gp-sound'), elHelp = $('gp-help');
+  const elCodexBtn = $('gp-codex'), elCodexCount = $('gp-codex-count');
+  const elCodexPanel = $('gp-codex-panel'), elCodexGrid = $('gp-codex-grid'), elCodexProg = $('gp-codex-prog');
+  const elCodexClose = $('gp-codex-close');
+  const elMemory = $('gp-memory'), elMemTitle = $('gp-mem-title'), elMemEra = $('gp-mem-era');
+  const elMemText = $('gp-mem-text'), elMemInsight = $('gp-mem-insight');
 
   /* 触屏才显示互动键 */
   const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -377,6 +514,8 @@ export function createGameplay(opts = {}) {
     try { sfx.chime(); } catch (_) {}
     try { floatText({ x, z }, '印章 +1', '#f3d98b'); } catch (_) {}
     toast(`已打卡 · ${name}（${save.checkins.length}/${totalScenes}）`, 'seal');
+    // #121a 首次到访核心景：授予对应"园居记忆"理解凭证（非核心景无碎片，静默跳过）
+    try { grantMemoryForScene(id); } catch (_) {}
     // 主线推进
     const q = mainQuest[save.questStep];
     if (q && q.id === id) {
@@ -539,6 +678,72 @@ export function createGameplay(opts = {}) {
     elSide.innerHTML = `<div class="gp-side-title">支线 · 园中雅事</div>${rows}`;
   }
 
+  /* ---------------- #121a 园居记忆碎片 + 记忆图鉴（规约 §2.1 核心循环） ---------------- */
+  let memTimer = null;
+  let memDismissHandler = null;
+  function memoryCount() { return (save.memories || []).length; }
+  // 首次打卡某景时授予对应记忆碎片；非核心景（无碎片定义）静默返回 null
+  function grantMemoryForScene(sceneId) {
+    const m = MEMORY_BY_SCENE[sceneId];
+    if (!m) return null;
+    save.memories = save.memories || [];
+    if (save.memories.includes(m.id)) return m;
+    save.memories.push(m.id);
+    writeSharedMemories(save.memories); // #121a 同步到跨页共享记忆库
+    persist(save);
+    refreshCounts();
+    showMemoryCard(m);
+    try { sfx.quest(); } catch (_) {}
+    return m;
+  }
+  function showMemoryCard(m) {
+    if (!elMemory) return;
+    elMemTitle.textContent = m.title;
+    elMemEra.textContent = `${m.era} · ${m.tag}`;
+    elMemText.textContent = m.text;
+    elMemInsight.textContent = m.insight;
+    elMemory.classList.add('show');
+    if (memTimer) clearTimeout(memTimer);
+    memTimer = setTimeout(hideMemoryCard, 5600);
+    // 提示“点击任意处收起”：卡片本身 pointer-events:none 不挡 3D 操作，
+    // 用一次性 window 指针监听在下一次点击/触摸时收起；延迟绑定以避开触发授予的同一次手势。
+    if (memDismissHandler) window.removeEventListener('pointerdown', memDismissHandler, true);
+    memDismissHandler = () => hideMemoryCard();
+    const __h = memDismissHandler;
+    setTimeout(() => { if (memDismissHandler === __h) window.addEventListener('pointerdown', __h, true); }, 0);
+  }
+  function hideMemoryCard() {
+    if (elMemory) elMemory.classList.remove('show');
+    if (memTimer) { clearTimeout(memTimer); memTimer = null; }
+    if (memDismissHandler) { window.removeEventListener('pointerdown', memDismissHandler, true); memDismissHandler = null; }
+  }
+  function renderCodex() {
+    if (!elCodexGrid) return;
+    if (elCodexProg) elCodexProg.textContent = `已集齐 ${memoryCount()}/${MEMORY_FRAGMENTS.length} 枚 · 首次到访核心八景解锁`;
+    elCodexGrid.innerHTML = MEMORY_FRAGMENTS.map((m) => {
+      const has = (save.memories || []).includes(m.id);
+      if (!has) {
+        return `<div class="gp-mem-card locked">
+          <h4><span class="gp-mem-seal">？</span>${m.title}</h4>
+          <div class="gp-mem-era">${m.era} · ${m.tag}</div>
+          <div class="gp-mem-lock">尚未寻得 · 到访「${m.title}」并打卡后，解锁这枚园居记忆</div>
+        </div>`;
+      }
+      return `<div class="gp-mem-card got">
+        <h4><span class="gp-mem-seal">印</span>${m.title}</h4>
+        <div class="gp-mem-era">${m.era} · ${m.tag}</div>
+        <p>${m.text}</p>
+        <div class="gp-mem-ins">${m.insight}</div>
+      </div>`;
+    }).join('');
+  }
+  function openCodex() {
+    renderCodex();
+    if (elCodexPanel) elCodexPanel.classList.add('show');
+    try { sfx.open(); } catch (_) {}
+  }
+  function closeCodex() { if (elCodexPanel) elCodexPanel.classList.remove('show'); }
+
   /* ---------------- 对话 ---------------- */
   function pickLines(role, sceneId) {
     const custom = SCENE_LINES[sceneId];
@@ -597,6 +802,7 @@ export function createGameplay(opts = {}) {
       elPoem.textContent = `诗签 ${(save.poems || []).length}/${poemTokens.length}`;
       elPoem.style.display = poemTokens.length ? '' : 'none';
     }
+    if (elCodexCount) elCodexCount.textContent = `${memoryCount()}/${MEMORY_FRAGMENTS.length}`;
     renderSideQuests();
     const q = mainQuest[save.questStep];
     if (q) {
@@ -729,6 +935,7 @@ export function createGameplay(opts = {}) {
   function interact() {
     if (!hudVisible) return;
     ensureAudio();
+    if (elCodexPanel && elCodexPanel.classList.contains('show')) return; // 图鉴阅读时不触发场景交互
     if (dialog) { advanceDialog(); return; }
     if (introOpen) return;
     if (current && current.onInteract) current.onInteract();
@@ -755,6 +962,14 @@ export function createGameplay(opts = {}) {
     elSound.textContent = save.muted ? '音效 关' : '音效 开';
     if (!save.muted) { ensureAudio(); sfx.click(); }
   });
+  // #121a 记忆图鉴开关（按钮 / 关闭键 / 点遮罩 / Esc / 点揭示卡收起）
+  elCodexBtn.addEventListener('click', () => { sfx.click(); openCodex(); });
+  elCodexClose.addEventListener('click', closeCodex);
+  elCodexPanel.addEventListener('click', (e) => { if (e.target === elCodexPanel) closeCodex(); });
+  elMemory.addEventListener('click', hideMemoryCard);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && elCodexPanel.classList.contains('show')) closeCodex();
+  });
   elHelp.addEventListener('click', () => {
     sfx.click();
     introOpen = true; elIntro.style.display = 'flex';
@@ -779,7 +994,7 @@ export function createGameplay(opts = {}) {
       elPrompt.style.display = 'none';
     }
   }
-  function inputBlocked() { return !!(dialog || introOpen); }
+  function inputBlocked() { return !!(dialog || introOpen || (elCodexPanel && elCodexPanel.classList.contains('show'))); }
   function canSprint() { return stamina > 2 && !dialog && !introOpen; }
 
   let lastFrameNow = performance.now();
@@ -879,5 +1094,13 @@ export function createGameplay(opts = {}) {
     collectPoem, refreshPoemSpots,
     poemCount: () => (save.poems || []).length,
     poemSpots: () => poemMeshes.map((pm) => ({ id: pm.tok.sceneId, x: pm.x, z: pm.z, collected: pm.collected })),
+    // #121a 园居记忆碎片 / 图鉴（checkin 供外部任务系统与验收探针复用）
+    checkin: doCheckin,
+    grantMemoryForScene,
+    openCodex, closeCodex, renderCodex,
+    memoryCount,
+    memories: () => (save.memories || []).slice(),
+    memoryFragments: () => MEMORY_FRAGMENTS.map((m) => ({ id: m.id, sceneId: m.sceneId, title: m.title, era: m.era, tag: m.tag })),
+    codexOpen: () => !!(elCodexPanel && elCodexPanel.classList.contains('show')),
   };
 }

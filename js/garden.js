@@ -7,7 +7,7 @@ import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, mak
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=14';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=8';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=13';
+import { createGameplay } from './gameplay.js?v=15';
 // #96 和平精英式画面增强层：后处理/环境反射/天气/云与丁达尔/GPU草风/真实水面/生态小动物
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（94 景 sceneId 根 + 墙/角楼/宫门/牌坊/码头/船/桥/岸线/湖中岛），动态件不参与
