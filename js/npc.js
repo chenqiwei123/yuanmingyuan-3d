@@ -144,6 +144,87 @@ function buildNpcProxy(role) {
   return mesh;
 }
 
+/* ============================================================================
+ * #123 NPC 刚性部件按材质无损合批（降主视角 draw call，不改变任何动画/外观）
+ *  - 只合并指定动画 pivot（head/body/hem/四肢）的“直接 Mesh 子节点”：这些部件相对
+ *    pivot 不独立运动（五官/发帽/躯干/衣领/袍摆等），按材质 UUID 分桶烘焙到 pivot 局部；
+ *  - 绝不递归进 armL/armR/legL/legR/head/hem 等“动画子 pivot”，故摆臂/摆腿/转头/袍摆
+ *    动画的层级与变换完全保留；
+ *  - 合并体挂回原 pivot（继承其动画变换），保材质/贴图/阴影；失败桶原样保留；不 dispose 源几何；
+ *  - 开关 ?npcmerge=0 回退到 #122 前的逐 mesh 形态（默认开）。
+ * ========================================================================== */
+const NPC_MERGE = !/^(0|false|off)$/i.test(new URLSearchParams(location.search).get('npcmerge') || '1');
+function mergeRigidChildren(pivot) {
+  const stats = { buckets: 0, meshesIn: 0, meshesOut: 0, failed: 0 };
+  if (!pivot || !pivot.isGroup) return stats;
+  pivot.updateMatrixWorld(true);
+  const candidates = [];
+  for (const ch of pivot.children) {
+    if (!ch.isMesh || ch.isInstancedMesh || ch.isSkinnedMesh) continue;
+    if (ch.children && ch.children.length) continue; // 有子节点的 mesh 不合并，避免孤儿
+    const u = ch.userData || {};
+    if (u.noMerge) continue;
+    const m = ch.material;
+    if (!m || Array.isArray(m) || m.transparent) continue;
+    if (!(m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial)) continue;
+    if (!ch.visible) continue;
+    const g = ch.geometry;
+    if (!g || !g.attributes || !g.attributes.position) continue;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) continue;
+    candidates.push(ch);
+  }
+  const buckets = new Map();
+  for (const mesh of candidates) {
+    const key = mesh.material.uuid;
+    let b = buckets.get(key);
+    if (!b) { b = { mat: mesh.material, items: [] }; buckets.set(key, b); }
+    b.items.push(mesh);
+  }
+  buckets.forEach((b) => {
+    if (b.items.length < 2) return; // 单 mesh 桶无收益
+    const geos = [];
+    let cast = false, recv = false, ok = true;
+    for (const mesh of b.items) {
+      try {
+        mesh.updateMatrix();
+        let geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        if (!geo.attributes.uv) {
+          const n = geo.attributes.position.count;
+          geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+        }
+        // 只保留合并所需属性，删除 color/morph 等不一致属性（NPC 部件无顶点色）
+        for (const name of Object.keys(geo.attributes)) {
+          if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
+        }
+        geo.groups = []; // 单材质合并，忽略源几何材质组
+        geo.applyMatrix4(mesh.matrix); // 烘焙到 pivot 局部空间
+        geos.push(geo);
+        if (mesh.castShadow) cast = true;
+        if (mesh.receiveShadow) recv = true;
+      } catch (e) { ok = false; break; }
+    }
+    if (!ok || geos.length < 2) { geos.forEach((g) => g.dispose()); stats.failed++; return; }
+    let mergedGeo = null;
+    try { mergedGeo = mergeGeometries(geos, false); } catch (e) { mergedGeo = null; }
+    geos.forEach((g) => g.dispose());
+    if (!mergedGeo) { stats.failed++; return; }
+    mergedGeo.computeBoundingBox();
+    mergedGeo.computeBoundingSphere();
+    const merged = new THREE.Mesh(mergedGeo, b.mat);
+    merged.castShadow = cast;
+    merged.receiveShadow = recv;
+    merged.matrixAutoUpdate = true;
+    merged.userData.npcMerged = true; // #123 调试/断言标记：该 mesh 为同材质刚性合并体（局部单位阵，几何已烘焙到 pivot 空间）
+    pivot.add(merged);
+    for (const mesh of b.items) { if (mesh.parent) mesh.parent.remove(mesh); }
+    stats.buckets++;
+    stats.meshesIn += b.items.length;
+    stats.meshesOut++;
+  });
+  return stats;
+}
+
 export function makePerson(role = 'guest') {
   const g = new THREE.Group();
   if (role === 'nezha') return buildNezha(g);
@@ -384,6 +465,18 @@ export function makePerson(role = 'guest') {
   lod.addLevel(proxy, NPC_LOD_DIST);
   g.add(lod);
   g.userData.lod = lod;
+  // #123 刚性部件无损合批：只合并各动画 pivot 的直接 mesh 子节点，动画层级/变换完全保留
+  if (NPC_MERGE) {
+    g.userData.personMerge = {
+      head: mergeRigidChildren(head),
+      body: mergeRigidChildren(body),
+      hem: mergeRigidChildren(hem),
+      armL: mergeRigidChildren(armL),
+      armR: mergeRigidChildren(armR),
+      legL: mergeRigidChildren(legL),
+      legR: mergeRigidChildren(legR)
+    };
+  }
   const out = shadowify(g);
   proxy.castShadow = false; // 远距代理不投影，避免阴影 pass 膨胀（近距精模仍由 shadowify 投影）
   return out;
