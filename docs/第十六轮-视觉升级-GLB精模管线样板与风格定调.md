@@ -898,4 +898,27 @@ gltf-transform optimize <clean.glb> <out.glb> \
 
 **#158 额度核查结论（2026-12-20，TokenHub 控制台视觉模型）**：`hy-3d-3.6` / `hy-3d-3.6-flash` / `hy-3d-texture-3.6` 免费额度剩余 100%，`hy-3d-express` 仅剩 25%；列表中**无 `hy-3d-3.1`**。3.6 在控制台为「图生 3D · 单张图片 · 500k」，纯文生兼容待验证；此前 CLI 以 `hy-3d-3.6` 打 `/submit` 返回 HTTP 400。提质路径：额度充足时先用现有精模预览图/参考图走 3.6 图生重跑一株，修叶色偏浅/团块化/松针感弱；若 CLI 不兼容或额度不足则记录跳过，不阻塞上线。重跑新 GLB 须走压缩管线（几何量化 + WebP 1024 贴图，复用 `js/glbkit.js`），入 A 表白名单后替换 `*_opt.glb`；B 表 `_hunyuan.glb` 不得入库。
 
+#### 16.13.5 #158 flash 文生松压缩裁剪管线打通与第一株对照（2026-12-20，Windows D3D11 探针）
+
+**通道实测（数据面 `/submit` + `/query`）**：
+- `hy-3d-3.6-flash` 文生 **HTTP 200 queued 可用**；`hy-3d-3.6` 主模型 `/submit` 报 `InvalidParameterValue.InvalidResultFormat`（ResultFormat=glb 不在其格式列表，列表自相矛盾含 GLB），不可用；`hy-3d-express` 余量 25%，不作主路径。第一株松任务 `1525957341094141952`，consumed=30，产物 `pine36_hunyuan.glb` **67.23MB** / 115.7 万顶点 / 198.0 万三角面，3 张 2048 WebP，无蒙皮/动画。
+
+**压缩减面三版对比**（`probes136/compress/`，gltf-transform 4.5.1）：
+
+| 版本 | 几何压缩 | 减面 ratio | 体积 | 顶点 | 三角面 | 结论 |
+|---|---|---|---|---|---|---|
+| pine36（原始） | — | — | 67.23MB | 1,157,364 | 1,980,042 | 几何百万面，不可直接入库 |
+| quantize 0.5 | KHR_mesh_quantization | 0.5 | 23.70MB | 638,437 | 989,980 | 几何仍过重，面数超预算约 12 倍 |
+| draco 0.5 | Draco | 0.5 | 3.74MB | 638,437 | 989,980 | 几何无损、面数不降；主站 DRACOLoader 已本地化可解码 |
+| 减面 0.04 + quantize + WebP1024 | 量化 | 0.04 | 2.99MB | 91,091 | 93,358 | 面数落入 80k 上限附近，松针成簇保留 |
+
+**基座裁剪**：flash 松底部带泥土圆盘 + 配石基座，现网接地 `box.min.y=0` 会把土盘露出草坪（v170 实拍一圈黑泥土盘浮于绿草坪，突兀）。新增 `trim.mjs` 按 y 阈值 0.06 剔除贴地层（115.7 万→92.1 万顶点），再 optimize 减面 0.04 → **76.4k 面 / 2.61MB**（`pine36_t06`，面数落入 80k 上限内）。配石半埋保留，作古松配石语境。
+
+**对照目检（garden v171 松机位 / overview）**：扭曲苍劲主干 + 鳞皮纹理 + 放射松针束 + 深绿色，明显优于现网 express 松（叶色浅白/黄绿、叶簇团块、松针感弱）；根部配石贴地，大局松柏分布均匀、无秃斑黑面。`regress124` 功能全流程回归 `OK=true errors=0`（面板点击、打卡记忆、图鉴 count=1、跨页共享记忆、tour 海晏堂点击全过）。
+
+**遗留与批量决策**：
+- 现网 `pine_opt.glb`（74.9k 面 / 1.84MB）**暂未替换**；flash 松根部配石与冠幅需真机多视角复核后再拍板。
+- 其余三株（柳/桃/槐）flash 重跑待额度确认：垂柳垂丝、桃花团、古槐阔叶须各自 prompt，不能套用松针簇描述；三株基座预计同样带土盘，需走 `trim.mjs` 裁剪。
+- 入库边界：`pine36_hunyuan/low/draco/t06` 同属 B 表，**不得入库**；正式替换时压成 `pine_opt.glb` 入 A 表白名单。检视页 `js/inspect.js` 补 DRACOLoader 接线（本地化 decoder 路径同 garden/tour），供 Draco 压缩模型检视。
+
 

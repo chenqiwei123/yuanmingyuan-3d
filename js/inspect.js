@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const q = new URLSearchParams(location.search);
@@ -86,6 +87,9 @@ window.__INSPECT = {
 };
 
 const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath(new URL('./vendor/three/examples/jsm/libs/draco/gltf/', import.meta.url).href);
+loader.setDRACOLoader(draco);
 const clock = new THREE.Clock();
 let mixer = null;
 
