@@ -580,6 +580,18 @@ export function createGameplay(opts = {}) {
     }
     return false;
   }
+  // 精模展示位（哪吒观景位 + 四株混元植物）世界坐标：诗签竖幅高 3.2m，落点须避让精模，避免卷轴压冠/压身。
+  // 与 garden.js slots 保持同步；若精模坐标调整，此处一并更新。
+  const HERO_MODELS = [
+    { x: -65.8, z: 39.4 },  // 哪吒观景位（正殿锚点 Z+10）
+    { x: -50.7, z: 7.7 },   // 垂柳
+    { x: -10.8, z: -90.0 }, // 碧桃
+    { x: -39.2, z: -89.6 }, // 油松
+    { x: -47.8, z: 43.4 },  // 古槐
+  ];
+  function nearHeroModel(x, z, r) {
+    return HERO_MODELS.some((m) => Math.hypot(m.x - x, m.z - z) <= r);
+  }
   // 从殿心沿正南（殿前）由近及远找第一个不被建筑/陈设占据的空地，再试东南/西南/殿后
   function findPoemSpot(p) {
     const cand = [];
@@ -589,6 +601,7 @@ export function createGameplay(opts = {}) {
     for (const [dx, dz] of cand) {
       const x = p.X + dx, z = p.Z + dz;
       if (x < world.minX + 2 || x > world.maxX - 2 || z < world.minZ + 2 || z > world.maxZ - 2) continue;
+      if (nearHeroModel(x, z, 4.2)) continue; // 避让精模展示位
       if (!insidePoemCollider(x, z, 0.9)) return { x, z };
     }
     return { x: p.X, z: p.Z + 8 };

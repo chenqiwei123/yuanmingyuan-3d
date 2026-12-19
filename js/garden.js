@@ -788,7 +788,7 @@ const treeSlots = [];
 // 精模归位保留位：程序化配植跳过该半径内同类树，精模事后占据同一坐标。{ kind, x, z, r, note }
 const reservedSlots = [
   { kind: 'willow', x: -50.7, z: 7.7, r: 4, note: '柳归位 · 九洲清晏后湖岛缘' },
-  { kind: 'peach', x: -10.8, z: -90.0, r: 4, note: '桃归位 · 北远山村南缘林缘' },
+  { kind: 'peach', x: -10.8, z: -90.0, r: 4, clearR: 6.5, clearKinds: ['willow', 'cypress', 'pine', 'locust'], note: '桃归位 · 北远山村南缘林缘；清场半径内高大伴生柳/柏/松/槐跳过，避免压冠' },
   { kind: 'pine',  x: -39.2, z: -89.6, r: 4, note: '松归位 · 西峰秀色南缘林缘' },
 ];
 function addTreeToChunk(t, x, z) {
@@ -815,6 +815,10 @@ function addTreeToChunk(t, x, z) {
  *  全部走 addTreeToChunk 根级合批（#122），不进碰撞、不遮正立面。
  * ========================================================================== */
 function plantTree(kind, x, z, s) {
+  // 跨树种清场：精模点位 clearR 内指定的高大伴生树种跳过，避免压冠（同类再按 r 跳过）
+  const clear = reservedSlots.find((rs) => rs.clearR > 0 && Math.hypot(x - rs.x, z - rs.z) <= rs.clearR
+    && (!rs.clearKinds || rs.clearKinds.includes(kind)));
+  if (clear) return null;
   // 保留位跳过：与预留点位同类且在半径内的程序化树不创建，留给精模
   const reserved = reservedSlots.find((rs) => rs.kind === kind && Math.hypot(x - rs.x, z - rs.z) <= rs.r);
   if (reserved) return null;
