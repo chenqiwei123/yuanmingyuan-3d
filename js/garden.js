@@ -517,8 +517,9 @@ const heroDisplay = [];
    分区归位：柳靠前湖岸（水景基调）、桃伴殿南岸院落、松/槐陪祖庙松林；锚点 + 偏移定位。 */
 const heroPlants = [];
 (function loadHeroPlants() {
+  // 落点：直坐标 x/z 优先；否则按锚点 + 偏移。归位候选已过空地/密度核验（探针 diagTreeSlots.check）。
   const slots = [
-    { url: 'assets/models/poc/willow_opt.glb',  name: 'willowH', anchor: 'zhengdaguangming', dx: -18, dz: -6,  h: 3.6, crownK: 0.90, rot: 0.5 },
+    { url: 'assets/models/poc/willow_opt.glb',  name: 'willowH', x: -50.7, z: 7.7,  h: 3.6, crownK: 0.90, rot: 0.5 },
     { url: 'assets/models/poc/peach_opt.glb',  name: 'peachH',  anchor: 'zhengdaguangming', dx: 14,  dz: 18,  h: 3.0, crownK: 0.75, rot: -0.3 },
     { url: 'assets/models/poc/pine_opt.glb',    name: 'pineH',   anchor: 'zhengdaguangming', dx: -16, dz: 18,  h: 5.0, crownK: 0.62, rot: 0.4 },
     { url: 'assets/models/poc/locust_opt.glb', name: 'locustH', anchor: 'zhengdaguangming', dx: 18,  dz: 14,  h: 4.2, crownK: 0.80, rot: 0.2 },
@@ -526,9 +527,9 @@ const heroPlants = [];
   slots.forEach((sl) => {
     gltfLoader.load(sl.url, (gltf) => {
       // 避让校验 + 锚点解析放异步回调：waterBodies/avoidZones/spotPos 在本段之后才初始化
-      const ap = spotPos[sl.anchor];
-      if (!ap) return;
-      const x = ap.X + sl.dx, z = ap.Z + sl.dz;
+      let x, z;
+      if (Number.isFinite(sl.x) && Number.isFinite(sl.z)) { x = sl.x; z = sl.z; }
+      else { const ap = spotPos[sl.anchor]; if (!ap) return; x = ap.X + sl.dx; z = ap.Z + sl.dz; }
       if (inWater(x, z) || nearBuilding(x, z, 1.5)) {
         console.warn('[#150] 点位避让跳过', sl.name, x.toFixed(1), z.toFixed(1)); return;
       }
@@ -778,6 +779,14 @@ const __treeChunkRootV = __treeChunkParams.get('rootmerge');
 const __treeChunkRootBatch = __treeChunkRootV === null ? true : !(/^(0|false|off)$/i.test(__treeChunkRootV));
 const __treeChunkOn = !__treeChunkParams.has('nomerge') && __treeChunkRootBatch && !/^(0|false|off)$/i.test(__treeChunkParams.get('treechunk') || '1');
 const __treeChunks = new Map();
+/* #136 固定点位注册表：每棵程序化树记录元数据（kind/世界坐标/scale），供探针读取与精模归位选点。
+ * 注意：树在首帧前被 mergeSceneRoots 合批进 chunk 合并几何，运行时不可单独移除；
+ * 精模归位须在配植阶段通过 reservedSlots 预留点位（跳过该处程序化树），而非事后删节点。 */
+const treeSlots = [];
+// 精模归位保留位：程序化配植跳过该半径内同类树，精模事后占据同一坐标。{ kind, x, z, r, note }
+const reservedSlots = [
+  { kind: 'willow', x: -50.7, z: 7.7, r: 4, note: '柳归位 · 九洲清晏后湖岛缘' },
+];
 function addTreeToChunk(t, x, z) {
   if (!__treeChunkOn) { scene.add(t); return; }
   const CELL = 40;
@@ -802,10 +811,15 @@ function addTreeToChunk(t, x, z) {
  *  全部走 addTreeToChunk 根级合批（#122），不进碰撞、不遮正立面。
  * ========================================================================== */
 function plantTree(kind, x, z, s) {
+  // 保留位跳过：与预留点位同类且在半径内的程序化树不创建，留给精模
+  const reserved = reservedSlots.find((rs) => rs.kind === kind && Math.hypot(x - rs.x, z - rs.z) <= rs.r);
+  if (reserved) return null;
   const t = makeTree(kind, s);
   t.position.set(x, 0, z);
   t.rotation.y = Math.random() * Math.PI * 2;
   addTreeToChunk(t, x, z);
+  treeSlots.push({ kind, x, z, s: +s.toFixed(3) });
+  return t;
 }
 function avoidROf(p) {
   const z = avoidZones.find((a) => a.X === p.X && a.Z === p.Z);
@@ -2138,11 +2152,12 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 window.__DEBUG = {
   freezeCamera: false, // 探针静态机位冻结：true 时主循环不再覆写相机位置/朝向
   scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants,
+  treeSlots, reservedSlots,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
   labelMeta, labels,
   player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
-  keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, camHitDistance,
+  keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, nearBuilding, camHitDistance,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
   setPitch: (v) => { pitch = v; },
