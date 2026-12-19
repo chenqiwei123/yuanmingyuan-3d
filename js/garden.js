@@ -476,6 +476,81 @@ loadModel('haiyantang', 'assets/models/haiyantang.glb', 12);
 // 未归一化时南延到 z=-46 与北岸寺群重叠（黄弧压宝相寺、喷泉棕蛋落西湖湾）。统一压到高 11m
 // （scale≈0.63，占地 x20.5..49.5 / z-90.3..-59.1），与海晏堂 12m 同尺度，且与东移后的寺群 x≥70 分离。
 loadModel('xieqiqu', 'assets/models/xieqiqu.glb', 11);
+// #136 混元3D 清代重檐歇山官式大殿（PBR 压缩 opt 版），替换正大光明程序化正殿做对照；
+// 原生盒 2.2(x)×1.286(y)×1.572(z)，正面朝 +Z（朝南）；targetH=12 与海晏堂同尺度。
+loadModel('zhengdaguangming', 'assets/models/poc/qingdian_opt.glb', 12);
+
+/* #149 哪吒观景位（B1 对照）：混元精模静态落地 + 踏莲轻浮动，独立展示，
+   不挂建筑碰撞/相机阻挡/地面分区/标签/合批；不影响程序化主角行走系统。
+   精模无骨骼动画，body 包层做整体起伏/轻摆/微转身。 */
+const heroDisplay = [];
+/* #149 哪吒观景位（本地对照）：混元哪吒精模静态无骨骼，body 包层做踏莲轻浮动。
+   排查结论（已更正）：资产/贴图/透明/接地/剔除/HLOD/cull/合批/渲染链路全部正常；
+   相机前方注入对照盒正常绘制，先前近景机位看不到系贴脸低机位 + 近景松树遮挡 + 出画所致，非模型问题。
+   不挂碰撞/阻挡/地面分区/标签；样板浮动驱动见下方 animate 循环与 js/poc.js L334-341 / L457-468。 */
+(function loadHeroDisplay() {
+  const s = byId('zhengdaguangming');
+  const { X, Z } = toWorld(s.x, s.y);
+  const hx = X, hz = Z + 10; // 殿正前方御道开阔区，避开西侧近景松树；脸朝殿（朝北）
+  gltfLoader.load('assets/models/poc/nazha_opt.glb', (gltf) => {
+    const root = gltf.scene;
+    const holder = new THREE.Group();
+    const body = new THREE.Group();
+    holder.add(body); body.add(root);
+    scene.add(holder);
+    normalizeToHeight(root, 1.9);
+    holder.position.set(hx, 0, hz);
+    holder.rotation.y = Math.PI;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
+      }
+    });
+    heroDisplay.push({ holder, body, root, phase: 0.7 });
+  }, undefined, (err) => console.warn('[#149] 哪吒观景位加载失败', err));
+})();
+
+/* #150 四株混元植物精模对照位（本地 A/B）：独立 holder 静态落地，不进程序化树合批、
+   不挂碰撞/阻挡/地面分区/标签。松/柳/槐/桃 opt GLB 无骨骼无动画，归一化高度接地。
+   分区归位：柳靠前湖岸（水景基调）、桃伴殿南岸院落、松/槐陪祖庙松林；锚点 + 偏移定位。 */
+const heroPlants = [];
+(function loadHeroPlants() {
+  const slots = [
+    { url: 'assets/models/poc/willow_opt.glb',  name: 'willowH', anchor: 'zhengdaguangming', dx: -18, dz: -6,  h: 3.6, crownK: 0.90, rot: 0.5 },
+    { url: 'assets/models/poc/peach_opt.glb',  name: 'peachH',  anchor: 'zhengdaguangming', dx: 14,  dz: 18,  h: 3.0, crownK: 0.75, rot: -0.3 },
+    { url: 'assets/models/poc/pine_opt.glb',    name: 'pineH',   anchor: 'zhengdaguangming', dx: -16, dz: 18,  h: 5.0, crownK: 0.62, rot: 0.4 },
+    { url: 'assets/models/poc/locust_opt.glb', name: 'locustH', anchor: 'zhengdaguangming', dx: 18,  dz: 14,  h: 4.2, crownK: 0.80, rot: 0.2 },
+  ];
+  slots.forEach((sl) => {
+    gltfLoader.load(sl.url, (gltf) => {
+      // 避让校验 + 锚点解析放异步回调：waterBodies/avoidZones/spotPos 在本段之后才初始化
+      const ap = spotPos[sl.anchor];
+      if (!ap) return;
+      const x = ap.X + sl.dx, z = ap.Z + sl.dz;
+      if (inWater(x, z) || nearBuilding(x, z, 1.5)) {
+        console.warn('[#150] 点位避让跳过', sl.name, x.toFixed(1), z.toFixed(1)); return;
+      }
+      const root = gltf.scene;
+      const holder = new THREE.Group();
+      holder.add(root); scene.add(holder);
+      normalizeToHeight(root, sl.h);
+      // 冠幅收窄：精模型原生冠幅偏宽，按程序化同类树冠幅/高比压 x/z（高度不动）
+      if (sl.crownK && sl.crownK < 1) { root.scale.x *= sl.crownK; root.scale.z *= sl.crownK; }
+      holder.position.set(x, groundHeightAt(x, z), z);
+      holder.rotation.y = sl.rot;
+      root.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.2; });
+        }
+      });
+      heroPlants.push({ holder, root, name: sl.name, x, z });
+    }, undefined, (err) => console.warn('[#150] 植物加载失败', sl.name, err));
+  });
+})();
 
 /* ---------- 其余景点：程序化建筑 ---------- */
 const hotTargets = [];
@@ -536,7 +611,7 @@ SCENES.forEach((s) => {
   }
 
   // 两个 glb 已单独加载，其余生成程序化建筑
-  if (s.id !== 'haiyantang' && s.id !== 'xieqiqu') {
+  if (s.id !== 'haiyantang' && s.id !== 'xieqiqu' && s.id !== 'zhengdaguangming') {
     const b = buildBuilding(s);
     // 水中大岛（九洲清晏）整体抬升 0.15，使岛基顶(局部 y=0)露出后湖水面(y=0.04)；
     // #88 长春园湖中岛抬升 0.18，使石岛台基/驳岸露出主湖/东湾水面。
@@ -555,7 +630,7 @@ SCENES.forEach((s) => {
   labels.push(label);
   label.userData.sceneId = s.id;
   // #113 两个真实 glb 模型地标优先级更高，密集避让时优先保留
-  labelMeta.push({ sprite: label, X, Z, priority: (s.id === 'haiyantang' || s.id === 'xieqiqu') ? 2 : 0 });
+  labelMeta.push({ sprite: label, X, Z, priority: (s.id === 'haiyantang' || s.id === 'xieqiqu' || s.id === 'zhengdaguangming') ? 2 : 0 });
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(3.0, 12, 12),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -2061,7 +2136,8 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
-  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight,
+  freezeCamera: false, // 探针静态机位冻结：true 时主循环不再覆写相机位置/朝向
+  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
   labelMeta, labels,
@@ -2435,7 +2511,8 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   mixers.forEach((m) => m.update(dt));
   if (!(window.__DEBUG && window.__DEBUG.pauseNpc)) updateNpcs(dt); // #78 验收钩子：手动固定步长驱动时暂停主循环 NPC 更新
-  if (walk.active) updateWalk(dt); else controls.update();
+  if (window.__DEBUG && window.__DEBUG.freezeCamera) { /* 探针静态机位冻结：跳过相机跟随/阻尼覆写 */ }
+  else if (walk.active) updateWalk(dt); else controls.update();
   gp.update(dt);
   updateAtmosphere(dt);
   dayNight.update(dt); // #81 昼夜自动循环
@@ -2460,6 +2537,12 @@ function animate() {
   updateGrassWind(grassWindMat, __wt);
   skyExtras.update(dt, __wt, weather);
   wildlife.update(dt, __wt);
+  // #149 哪吒观景位踏莲轻浮动：莲花座起伏 + 身体轻摆 + 缓慢微转身（无骨骼，整体驱动 body）
+  for (const h of heroDisplay) {
+    h.body.position.y = Math.sin(__wt * 1.5 + h.phase) * 0.04;
+    h.body.rotation.z = Math.sin(__wt * 1.05 + h.phase) * 0.022;
+    h.body.rotation.y = Math.sin(__wt * 0.45 + h.phase) * 0.07;
+  }
   // #120 建筑远距 HLOD：按相机距离迟滞切换精模/代理（节流评估；force 供调试/截图）
   if (__hlod) {
     __hlodAcc += dt;
