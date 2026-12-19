@@ -25,3 +25,6 @@ assets/models/poc/*
 !assets/models/poc/Mallard.glb
 !assets/models/poc/Duckling.glb
 !assets/models/poc/Goose.glb
+
+# 未被源码引用的 vendor 几何残留，禁入库
+js/vendor/three/examples/jsm/geometries/
