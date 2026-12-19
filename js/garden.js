@@ -520,8 +520,10 @@ const heroPlants = [];
   // 落点：直坐标 x/z 优先；否则按锚点 + 偏移。归位候选已过空地/密度核验（探针 diagTreeSlots.check）。
   const slots = [
     { url: 'assets/models/poc/willow_opt.glb',  name: 'willowH', x: -50.7, z: 7.7,  h: 3.6, crownK: 0.90, rot: 0.5 },
-    { url: 'assets/models/poc/peach_opt.glb',  name: 'peachH',  x: -12.8, z: -90.0, h: 3.0, crownK: 0.75, rot: -0.3 },
+    { url: 'assets/models/poc/peach_opt.glb',  name: 'peachH',  x: -10.8, z: -90.0, h: 3.0, crownK: 0.75, rot: -0.3 },
     { url: 'assets/models/poc/pine_opt.glb',    name: 'pineH',   x: -39.2, z: -89.6, h: 5.0, crownK: 0.62, rot: 0.4 },
+    // 槐：暂留正殿对照位。西洋楼/海晏堂片区建筑与外墙未全量入 collider，探针南北双侧射线核验均被封死
+    // （北侧 1.5m 撞建筑合批几何；南侧被横亘灰墙挡住、槐不入画）；待片区开放林缘点出现再迁入。
     { url: 'assets/models/poc/locust_opt.glb', name: 'locustH', anchor: 'zhengdaguangming', dx: 18,  dz: 14,  h: 4.2, crownK: 0.80, rot: 0.2 },
   ];
   slots.forEach((sl) => {
@@ -786,7 +788,7 @@ const treeSlots = [];
 // 精模归位保留位：程序化配植跳过该半径内同类树，精模事后占据同一坐标。{ kind, x, z, r, note }
 const reservedSlots = [
   { kind: 'willow', x: -50.7, z: 7.7, r: 4, note: '柳归位 · 九洲清晏后湖岛缘' },
-  { kind: 'peach', x: -12.8, z: -90.0, r: 4, note: '桃归位 · 北远山村南缘林缘' },
+  { kind: 'peach', x: -10.8, z: -90.0, r: 4, note: '桃归位 · 北远山村南缘林缘' },
   { kind: 'pine',  x: -39.2, z: -89.6, r: 4, note: '松归位 · 西峰秀色南缘林缘' },
 ];
 function addTreeToChunk(t, x, z) {
