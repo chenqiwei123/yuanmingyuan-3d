@@ -68,9 +68,19 @@ const MEMORY_FRAGMENTS = [
     insight: '读懂"前朝"：这里是听政、宴请王公外藩的国家体面所在，"正大光明"四字是治国理想的匾额化表达。',
   },
   {
+    id: 'mem_qinzheng', sceneId: 'qinzhengqinxian', title: '勤政亲贤', era: '乾隆九年 · 1744', tag: '前朝勤政殿',
+    text: '西与正大光明毗连。勤政殿南向五间，前后各接抱厦三间；殿内明间设宝座，后屏风刻乾隆御书《无逸》篇，后楹悬雍正御书"为君难"。东为芳碧丛（夏日办公用膳处），后为保合太和殿九间，再北富春楼藏书画、西洋雕刻与文具；飞云轩、静鉴阁、怀清芬、秀木佳荫、生秋庭环列。',
+    insight: '读懂"勤政亲贤"：殿名取勤政临民、亲贤辅治之意；屏书《无逸》、匾悬"为君难"，把帝王戒奢自省放在日常听政的殿宇里。',
+  },
+  {
     id: 'mem_jiuzhou', sceneId: 'jiuzhou', title: '九洲清晏', era: '乾隆九年 · 1744', tag: '帝后寝宫',
     text: '前湖与后湖之间的大岛，东西约 234 米、南北约 116 米。中轴三进大殿：圆明园殿五楹、奉三无私殿七楹、九洲清晏殿七楹；东为天地一家春（道光出生处），西为乐安和（乾隆寝宫）。岛南以金鳌、玉蝀二桥连岸。',
     insight: '读懂"九洲清晏"：以九洲大地、河清海晏命名寝宫，是把"天下升平"的政治理想安放在帝后起居的中轴上。',
+  },
+  {
+    id: 'mem_hongci', sceneId: 'hongciyonghu', title: '鸿慈永祜', era: '乾隆七年 · 1742', tag: '皇家祖庙',
+    text: '圆明园西北隅，仿景山寿皇殿、完全仿建故宫太庙，建于乾隆七年。黄色琉璃瓦重檐歇山顶，九楹；殿内中为康熙帝神像，东雍正帝、西乾隆帝。殿门前两道琉璃牌坊，各立华表一对；北为紫碧山房。',
+    insight: '读懂"鸿慈永祜"：这是园内供奉列祖列宗御容的祖庙，仿太庙规制，把皇室祭祖礼制搬进园林；"永祜"即世代承福。',
   },
   {
     id: 'mem_shangxia', sceneId: 'shangxiatiantian', title: '上下天光', era: '乾隆九年 · 1744', tag: '后湖观景楼',
@@ -110,6 +120,8 @@ const MEMORY_FRAGMENTS = [
 ];
 const MEMORY_BY_SCENE = {};
 MEMORY_FRAGMENTS.forEach((m) => { MEMORY_BY_SCENE[m.sceneId] = m; });
+// 安佑宫与鸿慈永祜同构（四十景中"鸿慈永祜"即安佑宫），共享同一枚祖庙碎片，图鉴不重复计数。
+MEMORY_BY_SCENE.anyougong = MEMORY_BY_SCENE.hongciyonghu;
 
 (function injectGpStyle(){
   if (document.getElementById('gp-style')) return;
@@ -142,7 +154,7 @@ MEMORY_FRAGMENTS.forEach((m) => { MEMORY_BY_SCENE[m.sceneId] = m; });
     '.gp-memory-text{font-size:12.5px;line-height:1.7;color:#ddd6c2;margin:8px 0;}',
     '.gp-memory-insight{font-size:12.5px;line-height:1.65;color:#f0d98c;background:rgba(201,163,92,.12);border-left:3px solid #c9a35c;border-radius:0 8px 8px 0;padding:7px 10px;}',
     '.gp-memory-hint{margin-top:9px;font-size:11px;color:#9a927c;text-align:right;}',
-    '.gp-codex{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(8,12,10,.66);backdrop-filter:blur(3px);padding:18px;pointer-events:auto;}',
+    '.gp-codex{position:fixed;top:0;left:0;right:0;bottom:0;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:rgba(8,12,10,.66);backdrop-filter:blur(3px);padding:18px;pointer-events:auto;}',
     '.gp-codex.show{display:flex;}',
     '.gp-codex-panel{width:min(880px,96vw);max-height:88vh;display:flex;flex-direction:column;border-radius:18px;background:linear-gradient(160deg,#222b25,#161d19);border:1px solid rgba(201,163,92,.5);box-shadow:0 24px 80px rgba(0,0,0,.7);overflow:hidden;}',
     '.gp-codex-head{display:flex;align-items:center;gap:14px;padding:15px 20px;border-bottom:1px solid rgba(201,163,92,.28);}',
