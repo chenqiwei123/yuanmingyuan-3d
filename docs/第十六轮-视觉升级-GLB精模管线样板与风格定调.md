@@ -935,12 +935,14 @@ gltf-transform optimize <clean.glb> <out.glb> \
 
 **二次减面口径**：桃初版 ratio 0.04 得 95.2k 面、槐初版 147.7k 面，均超 80k 雕花上限；桃降至 0.028（71.4k 面）、槐降至 0.020（82.3k 面）后花型/阔叶团簇保留完好，落预算内。柳基座层薄（底部 10% 顶点占比 6.3%），桃 0.9%、槐 3.8%，trim y=0.06 切贴地层后根部断面埋于草坪下不可见。
 
-**替换上线**：三株定稿已覆盖 A 表白名单 `willow_opt / peach_opt / locust_opt.glb`（现网旧版备份于 `probes136/backup_opt/`，不入库）。松 `pine_opt.glb` 仍保留现网 express 版，待真机多视角复核根部配石与冠幅后再拍板。
+**替换上线**：四株定稿全部覆盖 A 表白名单 `willow_opt / peach_opt / locust_opt / pine_opt.glb`（现网旧版备份于 `probes136/backup_opt/`，不入库）。松定稿 `pine_opt.glb` 76.4k 面 / 2.61MB（flash 松任务 `1525957341094141952`，trim y=0.06 + optimize 减面 0.04；扭曲鳞皮主干、放射松针束、深绿，配石半埋保留为古松配石语境）。
 
 **柳位跨树种清场（对称 #156 桃位）**：柳精模位 `(-50.7, 7.7)` 原仅按同类 `r=4` 跳过，程序化桃冠落于贴冠处压冠（v172/v174 实拍粉团遮挡柳树冠）。`reservedSlots` 柳条目补 `clearR:5` 与 `clearKinds:['peach','cypress','pine','locust']`，清场半径内高大伴生跨树种跳过；v175 柳机位粉球消失，垂柳完整露出，大局无空洞秃斑。
 
+**松位跨树种清场（对称桃/柳位）**：松精模位 `(-39.2, -89.6)` 原亦仅同类 `r=4` 跳过，1 米内一棵高大梧桐（plane s1.22）压冠（v176 实拍大绿球遮挡松冠）。`reservedSlots` 松条目补 `clearR:6` 与 `clearKinds:['peach','willow','cypress','locust','plane']`；v177/v178 松机位压冠消除，扭曲鳞干松针束完整露出、配石贴地，大局无空洞。
+
 **回归验收**：garden 13 机位探针 `errors=0`；`regress124` 功能全流程 `OK=true errors=0`（花园面板点击「夹镜鸣琴」、打卡记忆 + 图鉴 count=1、跨页共享记忆 gpMemory=1、tour 海晏堂点击全过）。
 
-**遗留**：① flash 松 `pine36_t06_opt.glb` 对照通过但未替换，待复核；② 槐精模位未在 `reservedSlots` 登记保留位，当前前景净空无压冠，若后续程序化伴生树压冠再补；③ flash 剩余积分容量数据面不可查，后续批次以控制台百分比为准。
+**遗留**：① 槐精模位未在 `reservedSlots` 登记保留位，当前前景净空无压冠，若后续程序化伴生树压冠再补；② flash 剩余积分容量数据面不可查，后续批次以控制台百分比为准。
 
 

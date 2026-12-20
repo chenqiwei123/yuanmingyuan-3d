@@ -789,7 +789,7 @@ const treeSlots = [];
 const reservedSlots = [
   { kind: 'willow', x: -50.7, z: 7.7, r: 4, clearR: 5, clearKinds: ['peach', 'cypress', 'pine', 'locust'], note: '柳归位 · 九洲清晏后湖岛缘；清场半径内桃/柏/松/槐高大伴生跳过，避免压冠' },
   { kind: 'peach', x: -10.8, z: -90.0, r: 4, clearR: 6.5, clearKinds: ['willow', 'cypress', 'pine', 'locust'], note: '桃归位 · 北远山村南缘林缘；清场半径内高大伴生柳/柏/松/槐跳过，避免压冠' },
-  { kind: 'pine',  x: -39.2, z: -89.6, r: 4, note: '松归位 · 西峰秀色南缘林缘' },
+  { kind: 'pine',  x: -39.2, z: -89.6, r: 4, clearR: 6, clearKinds: ['peach', 'willow', 'cypress', 'locust', 'plane'], note: '松归位 · 西峰秀色南缘林缘；清场半径内桃/柳/柏/槐/梧桐高大伴生跳过，避免压冠' },
 ];
 function addTreeToChunk(t, x, z) {
   if (!__treeChunkOn) { scene.add(t); return; }
