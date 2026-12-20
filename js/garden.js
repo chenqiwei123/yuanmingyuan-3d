@@ -439,10 +439,21 @@ function loadModel(id, url, targetHeight) {
     if (id === 'zhengdaguangming') {
       const b = new THREE.Box3().setFromObject(obj);
       const pw = (b.max.x - b.min.x) * 0.18;
+      const cx = (b.min.x + b.max.x) / 2, cy = b.min.y + (b.max.y - b.min.y) * 0.62;
       const plaque = makePlaque('正大光明', pw);
       plaque.name = 'plaque_zhengda';
-      plaque.position.set((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * 0.62, b.max.z + 0.06);
+      plaque.position.set(cx, cy, b.max.z + 0.06);
       scene.add(plaque);
+      // #167 北立面（背面）额枋中央同款伪字块；背面不挂殿名匾，叠一块与木构融合的深棕素板
+      // （无金边贴图）贴北立面遮住伪字，避免成为第二块醒目匾。
+      const back = new THREE.Group();
+      const bw = (b.max.x - b.min.x) * 0.20, bh = bw * 0.3125;
+      const backBoard = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.03), M.woodDk);
+      back.add(backBoard);
+      back.name = 'plaque_zhengda_back';
+      back.position.set(cx, cy, b.min.z - 0.06);
+      back.rotation.y = Math.PI;
+      scene.add(back);
     }
     // 精确盒已加入（半宽≤6.5 < 占位 r=10），移除该 glb 的占位圆，避免长期挡住院落
     for (let k = colliders.length - 1; k >= 0; k--) {
