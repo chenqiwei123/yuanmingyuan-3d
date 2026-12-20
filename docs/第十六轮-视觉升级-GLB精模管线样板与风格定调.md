@@ -941,8 +941,10 @@ gltf-transform optimize <clean.glb> <out.glb> \
 
 **松位跨树种清场（对称桃/柳位）**：松精模位 `(-39.2, -89.6)` 原亦仅同类 `r=4` 跳过，1 米内一棵高大梧桐（plane s1.22）压冠（v176 实拍大绿球遮挡松冠）。`reservedSlots` 松条目补 `clearR:6` 与 `clearKinds:['peach','willow','cypress','locust','plane']`；v177/v178 松机位压冠消除，扭曲鳞干松针束完整露出、配石贴地，大局无空洞。
 
+**槐位预留位补登记**：槐精模落地实测坐标 `(-47.9, 43.5)`（anchor zhengdaguangming dx18 dz14），原未进 `reservedSlots`。补 `kind:'locust'` 条目 `r:4` + `clearR:6` 与 `clearKinds:['peach','willow','cypress','pine','plane']`，作预防性留位，避免后续配植在槐冠下生成高大伴生树；v179 槐机位前景净空、大局无空洞。
+
 **回归验收**：garden 13 机位探针 `errors=0`；`regress124` 功能全流程 `OK=true errors=0`（花园面板点击「夹镜鸣琴」、打卡记忆 + 图鉴 count=1、跨页共享记忆 gpMemory=1、tour 海晏堂点击全过）。
 
-**遗留**：① 槐精模位未在 `reservedSlots` 登记保留位，当前前景净空无压冠，若后续程序化伴生树压冠再补；② flash 剩余积分容量数据面不可查，后续批次以控制台百分比为准。
+**遗留**：flash 剩余积分容量数据面不可查，后续批次以控制台百分比为准。
 
 
