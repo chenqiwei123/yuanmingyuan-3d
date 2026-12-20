@@ -1807,10 +1807,24 @@ const keys = {};
 let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
 
-// 玩家角色 avatar（行走漫游时代表操控者）
-const player = makePerson('nezha');
-player.visible = false;
+// 玩家角色 avatar（行走漫游时代表操控者）：#170 程序化哪吒换成混元精模 nazha_opt，
+// holder 承载位置/朝向/落地挤压，精模根挂在 holder 内；animatePerson 对无 parts 组安全跳过。
+const player = new THREE.Group();
 scene.add(player);
+const playerAvatar = { root: null, ready: false };
+gltfLoader.load('assets/models/poc/nazha_opt.glb', (gltf) => {
+  const root = gltf.scene;
+  normalizeToHeight(root, 1.7);
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
+    }
+  });
+  player.add(root);
+  playerAvatar.root = root; playerAvatar.ready = true;
+}, undefined, (err) => console.warn('[#170] 主角精模加载失败', err));
 const playerState = {
   pos: new THREE.Vector3(camera.position.x, 0, camera.position.z),
   vel: new THREE.Vector3(),          // 水平速度（加速度/阻尼模型）
@@ -1894,7 +1908,8 @@ window.addEventListener('pointermove', (e) => {
   const sens = e.pointerType === 'touch' ? 0.0044 : 0.0032;
   yaw -= (e.clientX - lookLastX) * sens;
   pitch -= (e.clientY - lookLastY) * sens;
-  pitch = Math.max(0.05, Math.min(1.1, pitch));
+  // #170 俯仰放开：负 pitch 为相机压到角色脚下仰视看天（仰天），正 pitch 为拉高俯视；上限保留防穿模
+  pitch = Math.max(-0.85, Math.min(1.1, pitch));
   lookLastX = e.clientX; lookLastY = e.clientY;
 });
 function endLook(e) { if (e.pointerId === lookPointerId) lookPointerId = null; }
@@ -2055,7 +2070,8 @@ function updateWalk(dt) {
   const camDir = dirFromPitch(effPitch);
   const camPos = tgt.clone().addScaledVector(camDir, useDist);
   const camGround = groundHeightAt(camPos.x, camPos.z);
-  if (camPos.y < camGround + 0.55) camPos.y = camGround + 0.55;
+  const groundMin = effPitch < 0 ? 0.15 : 0.55; // #170 仰视贴地时放低相机下限，保留朝天视角
+  if (camPos.y < camGround + groundMin) camPos.y = camGround + groundMin;
   if (st.camShake > 0) {
     st.camShake = Math.max(0, st.camShake - dt * 0.85);
     const s = st.camShake;
@@ -2214,7 +2230,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
   freezeCamera: false, // 探针静态机位冻结：true 时主循环不再覆写相机位置/朝向
-  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants, heroDucks,
+  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants, heroDucks, playerAvatar,
   treeSlots, reservedSlots,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
