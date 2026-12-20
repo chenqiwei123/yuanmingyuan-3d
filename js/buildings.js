@@ -2044,9 +2044,15 @@ export function makeTree(kind = 'pine', s = 1) {
   cyl(0.15, 0.27, trunkH, M.trunk, 0, trunkH / 2, 0, g, 8);
 
   const finish = (geos, mat) => {
-    const crown = new THREE.Mesh(mergeGeometries(geos, false), mat);
-    geos.forEach((x) => x.dispose());
-    g.add(crown);
+    let merged = null;
+    try { merged = mergeGeometries(geos, false); } catch (e) { merged = null; }
+    if (merged) {
+      g.add(new THREE.Mesh(merged, mat));
+      geos.forEach((x) => x.dispose());
+    } else {
+      // 合并失败兜底：逐几何独立成同材质 mesh，保证树不崩、不出现空 mesh
+      geos.forEach((geo) => g.add(new THREE.Mesh(geo, mat)));
+    }
   };
   const addBall = (geos, r, x, y, z, sy, seed, jit = 0.13) => {
     const geo = new THREE.SphereGeometry(r, 10, 8);
@@ -2063,6 +2069,11 @@ export function makeTree(kind = 'pine', s = 1) {
     if (opts.rotX) geo.rotateX(opts.rotX);
     geo.translate(x, y, z);
     geos.push(geo);
+  };
+  // 松针束：沿锥冠外缘错落探出的细短锥（实心几何，无面片背面剔除问题），打断连续锥面；
+  // 几何并入既有冠部合批数组，复用松/柏材质，不新增材质桶、不增 draw call。
+  const addNeedleSpike = (geos, x, y, z, r, h, seed, ry) => {
+    addCone(geos, r, h, x, y, z, seed, { ry, jit: 0.06, seg: 6 });
   };
 
   if (kind === 'willow') {
@@ -2107,6 +2118,15 @@ export function makeTree(kind = 'pine', s = 1) {
         const ca = rng() * Math.PI * 2;
         addCone(geos, rr * 0.3, hh * 0.45, ox + Math.cos(ca) * rr * 0.8, L.y + hh * 0.1, oz + Math.sin(ca) * rr * 0.8, 70 + li, { ry: rng() * Math.PI, jit: 0.08, seg: 7 });
       }
+      // 外缘松针束：短细锥贴柱，随层错位探出
+      const spikeN = li < 3 ? 3 : 2;
+      for (let p = 0; p < spikeN; p++) {
+        const pa = rng() * Math.PI * 2;
+        const pr = rr * (0.8 + rng() * 0.2);
+        const py = L.y + hh * 0.12 + (rng() - 0.5) * 0.25;
+        addNeedleSpike(geos, ox + Math.cos(pa) * pr, py, oz + Math.sin(pa) * pr,
+          0.13 + rng() * 0.05, 0.34 + rng() * 0.12, 120 + li * 10 + p, rng() * Math.PI);
+      }
     });
     finish(geos, M.cypress);
   } else if (kind === 'pine') {
@@ -2133,6 +2153,15 @@ export function makeTree(kind = 'pine', s = 1) {
         const ca = rng() * Math.PI * 2;
         const cr = rr * (0.72 + rng() * 0.18);
         addCone(geos, cr * 0.34, hh * 0.55, ox + Math.cos(ca) * rr * 0.78, L.y + hh * 0.12, oz + Math.sin(ca) * rr * 0.78, 80 + li, { sx: 0.95, sz: 0.95, ry: rng() * Math.PI, jit: 0.1, seg: 7 });
+      }
+      // 外缘松针束：细短锥错落探出，打断锥面连续轮廓
+      const spikeN = li < 3 ? 4 : 3;
+      for (let p = 0; p < spikeN; p++) {
+        const pa = rng() * Math.PI * 2;
+        const pr = rr * (0.8 + rng() * 0.2);
+        const py = L.y + hh * 0.12 + (rng() - 0.5) * 0.3;
+        addNeedleSpike(geos, ox + Math.cos(pa) * pr, py, oz + Math.sin(pa) * pr,
+          0.15 + rng() * 0.06, 0.4 + rng() * 0.16, 130 + li * 10 + p, rng() * Math.PI);
       }
     });
     finish(geos, M.pine);
