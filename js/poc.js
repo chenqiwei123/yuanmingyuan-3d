@@ -256,7 +256,9 @@ const VIEWS = {
   birds: { pos: [15.5, 5.2, 17.5], tgt: [11, 3.6, 9] },
   pond: { pos: [15.5, 7.5, 16.5], tgt: [11, -0.35, 9] },
   // fish 南岸外中近景低角度：相机在池塘南缘外(z=18.2)，距最近鸭路径(z≈14.7)约4.6m不贴脸；低俯角(约12°)让背景殿宇屋脊少裁切，目标略抬(y=0.15)兼顾水面鱼群
-  fish: { pos: [13.0, 2.0, 18.2], tgt: [11.0, 0.15, 9.6] }
+  fish: { pos: [13.0, 2.0, 18.2], tgt: [11.0, 0.15, 9.6] },
+  // #168 混元写实鸭样板岸边近景：东南岸外朝西看 duckH1 与 goose1 并排
+  duckH: { pos: [24.5, 1.7, 22.8], tgt: [20.8, 0.5, 19.2] }
 };
 function setView(name) {
   const v = VIEWS[name]; if (!v) return;
@@ -302,7 +304,9 @@ async function boot() {
     placeModel('assets/models/poc/Mallard.glb', { name: 'duck2', x: WATER.x, y: -0.01, z: WATER.z, targetLen: 0.92, lenAxis: 'z', center: true, glossy: true }),
     placeModel('assets/models/poc/Duckling.glb', { name: 'duck3', x: WATER.x, y: -0.02, z: WATER.z, targetH: 0.82, center: true, glossy: true }),
     // 岸边加拿大雁（CC-BY，落地对齐，踱于塘东南岸草地）
-    placeModel('assets/models/poc/Goose.glb', { name: 'goose1', x: 19.5, y: 0, z: 18.7, targetH: 1.25, center: false, glossy: true })
+    placeModel('assets/models/poc/Goose.glb', { name: 'goose1', x: 19.5, y: 0, z: 18.7, targetH: 1.25, center: false, glossy: true }),
+    // 混元 flash 写实绿头鸭样板（#168，压缩 opt 40k 面/887KB，静态站立，落地对齐；与 Q 版 Mallard 做 A/B 对照，暂不接入主站）
+    placeModel('assets/models/poc/mallard_opt.glb', { name: 'duckH1', x: 21.2, y: 0, z: 19.4, targetH: 0.9, rotY: Math.PI / 2, center: false, glossy: true })
   ];
   const results = await Promise.all(tasks);
   const koiCfg = {
