@@ -2026,6 +2026,16 @@ function jitterGeo(geo, amt = 0.1, seed = 1) {
   return geo;
 }
 
+// 确定性伪随机（种子固定 → 同一树种每次加载形态一致，避免布局/帧漂移）
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export function makeTree(kind = 'pine', s = 1) {
   const g = new THREE.Group();
   // #124 历史格局树种：柳/松为绝对基调，柏/槐/桃为伴生，庭院玉兰/海棠/丁香/梧桐/石榴
@@ -2079,29 +2089,51 @@ export function makeTree(kind = 'pine', s = 1) {
   } else if (kind === 'cypress') {
     // 侧柏/圆柏（桧柏）：细高柱状常绿，深墨绿；寺庙/山体/古树群
     const geos = [];
+    const rng = mulberry32(60);
     const layers = [
-      { r: 0.95, h: 1.7, y: 1.75, sx: 1.0, sz: 1.0, ry: 0.0, seed: 60 },
-      { r: 0.82, h: 1.6, y: 2.75, sx: 0.96, sz: 1.04, ry: 0.4, seed: 61 },
-      { r: 0.66, h: 1.5, y: 3.70, sx: 1.04, sz: 0.96, ry: 0.8, seed: 62 },
-      { r: 0.48, h: 1.35, y: 4.55, sx: 0.95, sz: 1.05, ry: 1.2, seed: 63 },
-      { r: 0.30, h: 1.1, y: 5.25, sx: 1.0, sz: 1.0, ry: 1.6, seed: 64 }
+      { r: 0.95, h: 1.7, y: 1.75 },
+      { r: 0.82, h: 1.6, y: 2.75 },
+      { r: 0.66, h: 1.5, y: 3.70 },
+      { r: 0.48, h: 1.35, y: 4.55 },
+      { r: 0.30, h: 1.1, y: 5.25 }
     ];
-    layers.forEach((L) => addCone(geos, L.r, L.h, (L.seed % 2 ? 0.08 : -0.06), L.y, (L.seed % 3 - 1) * 0.06, L.seed, { sx: L.sx, sz: L.sz, ry: L.ry, jit: 0.07 }));
+    layers.forEach((L, li) => {
+      const rr = L.r * (1 + (rng() - 0.5) * 0.18);
+      const hh = L.h * (1 + (rng() - 0.5) * 0.14);
+      const ox = (rng() - 0.5) * 0.3;
+      const oz = (rng() - 0.5) * 0.3;
+      addCone(geos, rr, hh, ox, L.y, oz, 60 + li, { sx: 0.95 + rng() * 0.1, sz: 0.95 + rng() * 0.1, ry: rng() * Math.PI, jit: 0.09, seg: 8 });
+      if (li < 3) {
+        const ca = rng() * Math.PI * 2;
+        addCone(geos, rr * 0.3, hh * 0.45, ox + Math.cos(ca) * rr * 0.8, L.y + hh * 0.1, oz + Math.sin(ca) * rr * 0.8, 70 + li, { ry: rng() * Math.PI, jit: 0.08, seg: 7 });
+      }
+    });
     finish(geos, M.cypress);
   } else if (kind === 'pine') {
-    // 油松：五层不规则塔冠、主干明显、深绿；山体与纪念性空间骨干
+    // 油松：五层不规则塔冠 + 中下冠外缘松针团簇，主干明显、深绿；山体与纪念性空间骨干
     const geos = [];
+    const rng = mulberry32(70);
     const layers = [
-      { r: 1.55, h: 1.7, y: 1.95, sx: 1.0, sz: 1.0, ry: 0.0, seed: 70 },
-      { r: 1.32, h: 1.6, y: 2.85, sx: 0.96, sz: 1.05, ry: 0.42, seed: 71 },
-      { r: 1.08, h: 1.5, y: 3.70, sx: 1.05, sz: 0.95, ry: 0.88, seed: 72 },
-      { r: 0.84, h: 1.35, y: 4.45, sx: 0.95, sz: 1.04, ry: 1.30, seed: 73 },
-      { r: 0.58, h: 1.2, y: 5.10, sx: 1.0, sz: 1.0, ry: 1.7, seed: 74 }
+      { r: 1.55, h: 1.7, y: 1.95 },
+      { r: 1.32, h: 1.6, y: 2.85 },
+      { r: 1.08, h: 1.5, y: 3.70 },
+      { r: 0.84, h: 1.35, y: 4.45 },
+      { r: 0.58, h: 1.2, y: 5.10 }
     ];
-    layers.forEach((L) => {
-      const ox = (L.seed % 2 ? 0.12 : -0.1) * ((L.seed - 70) + 1) * 0.4;
-      const oz = ((L.seed * 7) % 3 - 1) * 0.12;
-      addCone(geos, L.r, L.h, ox, L.y, oz, L.seed, { sx: L.sx, sz: L.sz, ry: L.ry, jit: 0.1 });
+    layers.forEach((L, li) => {
+      const rr = L.r * (1 + (rng() - 0.5) * 0.22);
+      const hh = L.h * (1 + (rng() - 0.5) * 0.18);
+      const ox = (rng() - 0.5) * 0.45;
+      const oz = (rng() - 0.5) * 0.45;
+      const sx = 0.92 + rng() * 0.16;
+      const sz = 0.92 + rng() * 0.16;
+      addCone(geos, rr, hh, ox, L.y + (rng() - 0.5) * 0.1, oz, 70 + li, { sx, sz, ry: rng() * Math.PI, jit: 0.12, seg: 8 });
+      // 中下冠外缘松针团簇：小锥错落挑出，半嵌锥面半探出，打断平直锥面
+      if (li < 3) {
+        const ca = rng() * Math.PI * 2;
+        const cr = rr * (0.72 + rng() * 0.18);
+        addCone(geos, cr * 0.34, hh * 0.55, ox + Math.cos(ca) * rr * 0.78, L.y + hh * 0.12, oz + Math.sin(ca) * rr * 0.78, 80 + li, { sx: 0.95, sz: 0.95, ry: rng() * Math.PI, jit: 0.1, seg: 7 });
+      }
     });
     finish(geos, M.pine);
   } else {
@@ -2119,12 +2151,25 @@ export function makeTree(kind = 'pine', s = 1) {
     }[kind] || { mat: M.plane, R: 1.4, y: 2.75, sy: 0.92, seed: 21 };
     const { mat, R, y, sy, seed } = cfg;
     const geos = [];
-    addBall(geos, R, 0, y, 0, sy, seed);
-    addBall(geos, R * 0.72, R * 0.66, y - 0.35, R * 0.2, sy * 0.92, seed + 1);
-    addBall(geos, R * 0.68, -R * 0.62, y - 0.3, -R * 0.16, sy * 0.9, seed + 2);
-    addBall(geos, R * 0.52, R * 0.08, y + 0.72, -R * 0.08, sy * 0.95, seed + 3);
-    addBall(geos, R * 0.56, R * 0.25, y - 0.2, -R * 0.56, sy * 0.86, seed + 4);
-    addBall(geos, R * 0.5, -R * 0.32, y - 0.12, R * 0.52, sy * 0.86, seed + 5);
+    const rng = mulberry32(seed);
+    // 主冠略压扁
+    addBall(geos, R, 0, y, 0, sy * 0.9, seed, 0.14);
+    // 环绕侧冠簇：方位/半径/高低/压扁错落，去标准球拼接感
+    const sideN = 5;
+    for (let i = 0; i < sideN; i++) {
+      const a = (i / sideN) * Math.PI * 2 + rng() * 0.5;
+      const rr = R * (0.55 + rng() * 0.18);
+      const cr = R * (0.6 + rng() * 0.18);
+      const cy = y + (rng() - 0.5) * 0.55;
+      const csy = 0.82 + rng() * 0.14;
+      addBall(geos, cr, Math.cos(a) * rr, cy, Math.sin(a) * rr, csy, seed + 1 + i, 0.15);
+    }
+    // 外缘破碎小簇：打断球冠外缘的连贯轮廓
+    for (let i = 0; i < 2; i++) {
+      const a = rng() * Math.PI * 2;
+      const rr = R * (0.72 + rng() * 0.2);
+      addBall(geos, R * (0.3 + rng() * 0.1), Math.cos(a) * rr, y + (rng() - 0.5) * 0.4, Math.sin(a) * rr, 0.85, seed + 6 + i, 0.16);
+    }
     finish(geos, mat);
   }
   // 侧枝骨架：主干上段斜向挑出 2-3 根枝条托住冠层，消除“树冠悬空直筒”的低模感；
