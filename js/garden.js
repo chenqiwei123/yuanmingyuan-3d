@@ -923,7 +923,7 @@ waterBodies.forEach((wb) => {
 ['xifengxiuse', 'wulingchunse', 'shizilin', 'xianfashan'].forEach((id) => {
   const p = spotPos[id];
   if (!p) return;
-  ringPlant(p, 16, () => (Math.random() < 0.55 ? 'pine' : 'cypress'), 5, 20, 0.95, 1.6, 0.1);
+  ringPlant(p, 16, () => (Math.random() < 0.55 ? 'pine' : 'cypress'), 5, 20, 0.95, 1.6, 0.1, true);
 });
 
 /* —— ③ 纪念/寺庙/佛城：松柏成片，古树偏大（安佑宫/鸿慈永祜/正觉寺为重点）—— */
@@ -981,15 +981,16 @@ for (let i = 0; i < 30; i++) {
   ringPlant(p, 14, () => {
     const r = Math.random();
     return r < 0.3 ? 'peach' : (r < 0.7 ? 'willow' : 'locust');
-  }, 2, 11, 0.8, 1.35, 0.2);
+  }, 2, 11, 0.8, 1.35, 0.2, true);
 });
 
 /* —— ⑥ 水畔/岛景点：岛上与岸畔补柳+桃（九洲清晏/蓬岛瑶台/海岳开襟等）—— */
+const FRONT_OPEN_WATERSIDE = new Set(['yingshuilanxiang', 'zuoshilinliu']);
 SCENES.forEach((s) => {
   const sp = classifyScene(s);
   const p = spotPos[s.id];
   if (!p || !['waterside', 'island'].includes(sp.variant)) return;
-  ringPlant(p, 4, () => (Math.random() < 0.62 ? 'willow' : 'peach'), 2, 7, 0.75, 1.25, 0);
+  ringPlant(p, 4, () => (Math.random() < 0.62 ? 'willow' : 'peach'), 2, 7, 0.75, 1.25, 0, FRONT_OPEN_WATERSIDE.has(s.id));
 });
 
 /* —— ⑦ 庭院：玉兰/海棠/丁香/梧桐/石榴精细孤植；碧桐书院专种梧桐 —— */
