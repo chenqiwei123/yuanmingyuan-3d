@@ -1808,10 +1808,12 @@ let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
 
 // 玩家角色 avatar（行走漫游时代表操控者）：#170 程序化哪吒换成混元精模 nazha_opt，
-// holder 承载位置/朝向/落地挤压，精模根挂在 holder 内；animatePerson 对无 parts 组安全跳过。
+// holder 承载位置/朝向/落地挤压，body 层承载呼吸/步态颠簸/前倾扭转，精模根挂 body 下。
 const player = new THREE.Group();
 scene.add(player);
-const playerAvatar = { root: null, ready: false };
+const playerBody = new THREE.Group();
+player.add(playerBody);
+const playerAvatar = { root: null, body: null, ready: false };
 gltfLoader.load('assets/models/poc/nazha_opt.glb', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
@@ -1822,8 +1824,8 @@ gltfLoader.load('assets/models/poc/nazha_opt.glb', (gltf) => {
       mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
     }
   });
-  player.add(root);
-  playerAvatar.root = root; playerAvatar.ready = true;
+  playerBody.add(root);
+  playerAvatar.root = root; playerAvatar.body = playerBody; playerAvatar.ready = true;
 }, undefined, (err) => console.warn('[#170] 主角精模加载失败', err));
 const playerState = {
   pos: new THREE.Vector3(camera.position.x, 0, camera.position.z),
@@ -1932,6 +1934,45 @@ function applyPose(g, pose, st, dt) {
   g.position.y = st.pos.y;
 }
 
+// #171 主角精模无骨骼/无独立节点，animatePerson 无 parts 可动；在 body 层做整体程序化生机：
+// 呼吸起伏、走/跑颠簸、前后倾与躯干扭转，姿态间用 damp 平滑过渡避免跳变。
+function animatePlayerAvatar(body, st, dt) {
+  const t = st.t || 0;
+  const pose = st.pose;
+  let py = 0, rx = 0, ry = 0, rz = 0;
+  if (pose === 'walk' || pose === 'run') {
+    const run = pose === 'run';
+    const ph = t * (run ? 10.5 : 6.2);
+    const sw = Math.sin(ph);
+    py = Math.abs(Math.sin(ph)) * (run ? 0.08 : 0.05);
+    rx = run ? 0.14 : 0.03;
+    rz = sw * (run ? 0.05 : 0.035);
+    ry = sw * 0.05; // 肩胯轻微扭转
+  } else if (pose === 'jump') {
+    rx = -0.06; py = 0.03; rz = 0;
+  } else if (pose === 'attack') {
+    const ph = t * 7.5;
+    rx = 0.18; ry = Math.sin(ph) * 0.06; py = 0.02;
+  } else if (pose === 'crouch') {
+    py = -0.06; rx = 0.06;
+  } else if (pose === 'crawl') {
+    const ph = t * 5;
+    rx = 0.3; py = -0.12; rz = Math.sin(ph) * 0.03;
+  } else if (pose === 'prone') {
+    py = -0.05;
+  } else {
+    // 待机呼吸 + 重心左右转移 + 上身微晃
+    py = Math.sin(t * 1.7) * 0.02;
+    rz = Math.sin(t * 0.8) * 0.015;
+    ry = Math.sin(t * 0.7) * 0.03;
+  }
+  const k = 1 - Math.exp(-16 * dt);
+  body.position.y += (py - body.position.y) * k;
+  body.rotation.x += (rx - body.rotation.x) * k;
+  body.rotation.y += (ry - body.rotation.y) * k;
+  body.rotation.z += (rz - body.rotation.z) * k;
+}
+
 function updateWalk(dt) {
   const st = playerState;
   const blockedInput = gp.inputBlocked();
@@ -2032,6 +2073,7 @@ function updateWalk(dt) {
   applyPose(player, st.pose, st, dt);
   st.t = (st.t || 0) + dt;
   animatePerson(player, st.pose, st.t, dt);
+  animatePlayerAvatar(playerBody, st, dt);
   // 草丛穿越：玩家经过时附近草簇沿行进方向/向两侧倒伏拨开，离开后回弹
   if (grassField && grassField.updateGrass) grassField.updateGrass(player.position.x, player.position.z, dt);
 
