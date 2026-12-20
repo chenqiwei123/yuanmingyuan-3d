@@ -958,8 +958,9 @@ export function createShoreline(x, z, r, sx = 1, sz = 1, opts = {}) {
   rim.scale.set(sx, sz, 1);
   rim.receiveShadow = true;
   g.add(rim);
-  // ③ 沿水线随机散布的半埋石块（低模十二面体，非均匀缩放）
-  const n = opts.stones || 18;
+  // ③ 沿水线随机散布的半埋石块（低模十二面体，非均匀缩放）；大小分级（约 1/3 大石、2/3 中小），
+  //    半径分布拉开到滩地外缘，形成石砌水线→岸坡草地的自然退台过渡。
+  const n = opts.stones || 24;
   const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.95, flatShading: true });
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, n);
@@ -967,12 +968,12 @@ export function createShoreline(x, z, r, sx = 1, sz = 1, opts = {}) {
         v = new THREE.Vector3(), sc = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
-    const rr = r * (0.98 + Math.random() * 0.16);
+    const rr = r * (0.95 + Math.random() * 0.31);
     const px = x + Math.cos(a) * rr * sx;
     const pz = z + Math.sin(a) * rr * sz;
     e.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
     q.setFromEuler(e);
-    const s = 0.5 + Math.random() * 0.9;
+    const s = Math.random() < 0.34 ? 0.9 + Math.random() * 0.4 : 0.45 + Math.random() * 0.4;
     sc.set(s * (0.8 + Math.random() * 0.5), s * (0.55 + Math.random() * 0.4), s * (0.8 + Math.random() * 0.5));
     v.set(px, 0.05 + Math.random() * 0.08, pz);
     m4.compose(v, q, sc);

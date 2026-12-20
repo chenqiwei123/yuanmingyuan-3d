@@ -868,6 +868,18 @@ export function createHall(opts = {}) {
   roof.position.y = plinthH + wallH;
   g.add(roof);
 
+  // 檐椽头：沿前后檐口一排短方木（深棕木），出挑承檐、消除檐口实心板感；
+  // 随殿身根级按木材质合批（#122），不新增独立 draw call。
+  {
+    const n = bays + 1;
+    const rafY = Y0 - 0.16;
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 + (w / (n - 1)) * i;
+      box(0.09, 0.12, 0.34, M.woodDk, x, rafY,  d / 2 + 0.32, g);  // 前檐
+      box(0.09, 0.12, 0.34, M.woodDk, x, rafY, -d / 2 - 0.32, g);  // 后檐
+    }
+  }
+
   // 正脊 + 两端正吻（四坡顶）；琉璃瓦顶加金色剪边脊饰
   if (roofType === 'hip') {
     box(w * 0.5, 0.18, 0.22, ridgeMat, 0, plinthH + wallH + roofH, 0, g);
@@ -2114,6 +2126,22 @@ export function makeTree(kind = 'pine', s = 1) {
     addBall(geos, R * 0.56, R * 0.25, y - 0.2, -R * 0.56, sy * 0.86, seed + 4);
     addBall(geos, R * 0.5, -R * 0.32, y - 0.12, R * 0.52, sy * 0.86, seed + 5);
     finish(geos, mat);
+  }
+  // 侧枝骨架：主干上段斜向挑出 2-3 根枝条托住冠层，消除“树冠悬空直筒”的低模感；
+  // M.trunk 材质，随根级按干材合批，不新增 draw call。垂柳已有弯干垂丝，跳过。
+  if (kind !== 'willow') {
+    const branchCount = (kind === 'pine' || kind === 'cypress') ? 3 : 2;
+    const y0 = trunkH * 0.72;
+    const len = kind === 'pine' ? 1.05 : (kind === 'cypress' ? 0.85 : 1.0);
+    for (let i = 0; i < branchCount; i++) {
+      const a = (i / branchCount) * Math.PI * 2 + (kind === 'cypress' ? 0.5 : 0);
+      const up = 0.62; // 仰角约 35°
+      const dir = new THREE.Vector3(Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up));
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.085, len, 6), M.trunk);
+      br.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      br.position.set(dir.x * len / 2, y0 + dir.y * len / 2, dir.z * len / 2);
+      g.add(br);
+    }
   }
   g.scale.setScalar(s);
   shadowify(g);
