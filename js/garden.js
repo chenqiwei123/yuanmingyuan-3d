@@ -575,6 +575,40 @@ const heroPlants = [];
   });
 })();
 
+/* #169 混元 flash 写实绿头鸭对照位（主站 A/B）：静态站立落地，独立 holder 不挂碰撞/
+   阻挡/地面分区/标签/合批。定稿 mallard_opt 40k 面/887KB，无骨骼；岸边草地站立姿态，
+   不进水面游鸭群（程序化游鸭仍承担水面动态点缀）。落点按前湖/后湖岸线草地，避让校验跳过。 */
+const heroDucks = [];
+(function loadHeroDucks() {
+  const slots = [
+    { name: 'duckH1', x: -57.0, z: 15.0, h: 0.85, rot: -Math.PI / 2 },
+    { name: 'duckH2', x: -54.0, z: 12.0, h: 0.72, rot: -Math.PI / 2 }
+  ];
+  slots.forEach((sl) => {
+    gltfLoader.load('assets/models/poc/mallard_opt.glb', (gltf) => {
+      if (inWater(sl.x, sl.z) || nearBuilding(sl.x, sl.z, 1.5)) {
+        console.warn('[#169] 写实鸭点位避让跳过', sl.name, sl.x.toFixed(1), sl.z.toFixed(1)); return;
+      }
+      const root = gltf.scene;
+      const holder = new THREE.Group();
+      const body = new THREE.Group();
+      holder.add(body); body.add(root);
+      scene.add(holder);
+      normalizeToHeight(root, sl.h);
+      holder.position.set(sl.x, groundHeightAt(sl.x, sl.z), sl.z);
+      holder.rotation.y = sl.rot;
+      root.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
+        }
+      });
+      heroDucks.push({ holder, body, root, name: sl.name, phase: Math.random() * 6.28 });
+    }, undefined, (err) => console.warn('[#169] 写实鸭加载失败', sl.name, err));
+  });
+})();
+
 /* ---------- 其余景点：程序化建筑 ---------- */
 const hotTargets = [];
 const labels = [];
@@ -2180,7 +2214,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') 
 /* ---------- 循环与自适应 ---------- */
 window.__DEBUG = {
   freezeCamera: false, // 探针静态机位冻结：true 时主循环不再覆写相机位置/朝向
-  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants,
+  scene, camera, controls, renderer, mixers, THREE, walk, spotPos, classifyScene, makePerson, dayNight, heroDisplay, heroPlants, heroDucks,
   treeSlots, reservedSlots,
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
@@ -2586,6 +2620,11 @@ function animate() {
     h.body.position.y = Math.sin(__wt * 1.5 + h.phase) * 0.04;
     h.body.rotation.z = Math.sin(__wt * 1.05 + h.phase) * 0.022;
     h.body.rotation.y = Math.sin(__wt * 0.45 + h.phase) * 0.07;
+  }
+  // #169 岸边写实鸭站立轻摆：贴地不浮动，仅身体小幅左右摆/缓慢微转身（无骨骼整体驱动 body）
+  for (const d of heroDucks) {
+    d.body.rotation.z = Math.sin(__wt * 1.0 + d.phase) * 0.015;
+    d.body.rotation.y = Math.sin(__wt * 0.4 + d.phase) * 0.05;
   }
   // #120 建筑远距 HLOD：按相机距离迟滞切换精模/代理（节流评估；force 供调试/截图）
   if (__hlod) {
