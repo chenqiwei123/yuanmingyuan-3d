@@ -454,6 +454,9 @@ function loadModel(id, url, targetHeight) {
       back.position.set(cx, cy, b.min.z - 0.06);
       back.rotation.y = Math.PI;
       scene.add(back);
+      // #173 二层明间檐下另有一块 GLB 自带 AI 伪字竖牌（正立面，约盒高 0.86）。
+      // 程序化叠加素板被二层前凸檐件遮挡、未能遮住（探针核验：板在场景内/视锥内/不透明，
+      // 但渲染不可见）；与 #167 残留同类，根治需回 Blender/混元重绘 GLB 贴图，本轮挂账。
     }
     // 精确盒已加入（半宽≤6.5 < 占位 r=10），移除该 glb 的占位圆，避免长期挡住院落
     for (let k = colliders.length - 1; k >= 0; k--) {
