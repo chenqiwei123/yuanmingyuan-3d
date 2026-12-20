@@ -6,7 +6,7 @@ import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRes
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=9';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=15';
-import { makeTree } from './buildings.js?v=39';
+import { makeTree } from './buildings.js?v=40';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
 // #115 静态合批：仅合并显式静态根（岸线/松树/占位建筑/铺装），glb/草实例/NPC/野生动物/玩法件不参与

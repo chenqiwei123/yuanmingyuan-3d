@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=39';
+import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge, makePlaque } from './buildings.js?v=40';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=16';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=9';
 import { createTouchControls } from './mobile.js?v=1';
@@ -435,6 +435,15 @@ function loadModel(id, url, targetHeight) {
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
     addModelCollider(obj);
+    // #163 正殿混元 GLB 自带 AI 伪字匾（小蓝块）不可读，在明间上层檐下叠加程序化真实殿名匾遮盖
+    if (id === 'zhengdaguangming') {
+      const b = new THREE.Box3().setFromObject(obj);
+      const pw = (b.max.x - b.min.x) * 0.18;
+      const plaque = makePlaque('正大光明', pw);
+      plaque.name = 'plaque_zhengda';
+      plaque.position.set((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * 0.62, b.max.z + 0.06);
+      scene.add(plaque);
+    }
     // 精确盒已加入（半宽≤6.5 < 占位 r=10），移除该 glb 的占位圆，避免长期挡住院落
     for (let k = colliders.length - 1; k >= 0; k--) {
       if (colliders[k]._glbPlaceholder === id) colliders.splice(k, 1);

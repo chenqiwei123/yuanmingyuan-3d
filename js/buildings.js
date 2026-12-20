@@ -495,7 +495,7 @@ M.path.userData.uvTile = [2.4, 2.4];
 export const natureTextures = { bark: barkTex, leaf: leafTex, rock: rockTex };
 
 /* 匾额：黑底金边金字，按字数自适应字号；画布 640×200（3.2:1），mesh 同比例，文字不变形 */
-function makePlaque(text, width = 2.0) {
+export function makePlaque(text, width = 2.0) {
   const g = new THREE.Group();
   const CW = 640, CH = 200;
   const c = document.createElement('canvas');
@@ -514,13 +514,13 @@ function makePlaque(text, width = 2.0) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const h = width * (CH / CW);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(width, h, 0.1), M.woodDk);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(width, h, 0.03), M.woodDk);
   g.add(board);
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(width * 0.96, h * 0.9),
     new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.08 })
   );
-  face.position.z = 0.052;
+  face.position.z = 0.018;
   g.add(face);
   return g;
 }
