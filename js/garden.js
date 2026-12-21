@@ -980,7 +980,7 @@ for (let i = 0; i < 30; i++) {
   ringPlant(p, 14, () => {
     const r = Math.random();
     return r < 0.3 ? 'peach' : (r < 0.7 ? 'willow' : 'locust');
-  }, 2, 11, 0.8, 1.35, 0.2, true);
+  }, 3.2, 11, 0.78, 1.15, 0.2, true);
 });
 
 /* —— ⑥ 水畔/岛景点：岛上与岸畔补柳+桃（九洲清晏/蓬岛瑶台/海岳开襟等）—— */
@@ -989,7 +989,7 @@ SCENES.forEach((s) => {
   const sp = classifyScene(s);
   const p = spotPos[s.id];
   if (!p || !['waterside', 'island'].includes(sp.variant)) return;
-  ringPlant(p, 4, () => (Math.random() < 0.62 ? 'willow' : 'peach'), 2, 7, 0.75, 1.25, 0, FRONT_OPEN_WATERSIDE.has(s.id));
+  ringPlant(p, 4, () => (Math.random() < 0.62 ? 'willow' : 'peach'), 2.8, 7, 0.72, 1.1, 0, FRONT_OPEN_WATERSIDE.has(s.id));
 });
 
 /* —— ⑦ 庭院：玉兰/海棠/丁香/梧桐/石榴精细孤植；碧桐书院专种梧桐 —— */
@@ -1003,12 +1003,12 @@ SCENES.forEach((s) => {
   for (let k = 0; k < n; k++) {
     const a = Math.random() * Math.PI * 2 + k * 2.3;
     if (Math.sin(a) > 0.55 && Math.abs(Math.cos(a)) < 0.83) continue; // 留正南中轴视廊
-    const rr = avoidROf(p) + 1.6 + Math.random() * 2.6;
+    const rr = avoidROf(p) + 2.6 + Math.random() * 2.6;
     const x = p.X + Math.cos(a) * rr, z = p.Z + Math.sin(a) * rr;
     if (nearBuilding(x, z, 0) || inWater(x, z)) continue;
     const kind = s.id === 'bitongshuyuan' ? 'phoenix'
       : COURT_PALETTE[(Math.random() * COURT_PALETTE.length) | 0];
-    plantTree(kind, x, z, 0.7 + Math.random() * 0.45);
+    plantTree(kind, x, z, 0.65 + Math.random() * 0.35);
   }
 });
 
@@ -1847,7 +1847,7 @@ const playerState = {
   vy: 0, grounded: true, prone: false, crawl: false, attackT: 0, pose: 'stand',
   groundY: 0,                        // 当前脚下地面高度（台基/台阶）
   faceYaw: 0,                        // 角色当前朝向（平滑转向）
-  camDistCur: 4.2,                   // 相机当前距离（防穿模平滑）
+  camDistCur: 4.6,                   // 相机当前距离（防穿模平滑）
   camTargetCur: new THREE.Vector3(), // 相机目标点（平滑）
   landT: 0,                          // 落地压缩计时
   landCount: 0,                      // 落地次数（自检/统计）
@@ -2107,7 +2107,7 @@ function updateWalk(dt) {
 
   // —— 第三人称相机：目标点平滑 + 射线防穿模 + 距离阻尼 + 奔跑 FOV + 落地震动 ——
   const eyeH = st.pose === 'prone' ? 0.9 : st.pose === 'crawl' ? 0.85 : st.pose === 'crouch' ? 1.2 : 1.7;
-  const camDistBase = st.pose === 'prone' ? 3.2 : 4.2;
+  const camDistBase = st.pose === 'prone' ? 3.2 : 4.6;
   const camTarget = new THREE.Vector3(st.pos.x, st.pos.y + eyeH * 0.8, st.pos.z);
   st.camTargetCur.lerp(camTarget, 1 - Math.exp(-24 * dt));
   const tgt = st.camTargetCur;
@@ -2189,7 +2189,7 @@ function setWalkMode(on) {
     playerState.prone = false; playerState.crawl = false; playerState.attackT = 0;
     playerState.faceYaw = yaw;
     player.rotation.y = yaw;
-    playerState.camDistCur = 4.2;
+    playerState.camDistCur = 4.6;
     playerState.camTargetCur.set(px, gy + 1.36, pz);
     playerState.landT = 0; playerState.camShake = 0;
     camera.fov = 55; camera.updateProjectionMatrix();
@@ -2223,7 +2223,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 /* ---------- 自动巡游 ---------- */
 function spotStop(id) {
   const p = spotPos[id];
-  return { pos: [p.X, 7, p.Z + 14], target: [p.X, 3, p.Z] };
+  return { pos: [p.X, 9, p.Z + 18], target: [p.X, 3, p.Z] };
 }
 const stops = [
   spotStop('zhengdaguangming'),
@@ -2261,10 +2261,10 @@ btnTour.addEventListener('click', () => {
 
 /* ---------- 机位预设 ---------- */
 const presets = [
-  { pos: [spotPos['zhengdaguangming'].X, 8, spotPos['zhengdaguangming'].Z + 16], target: [spotPos['zhengdaguangming'].X, 3, spotPos['zhengdaguangming'].Z] },
-  { pos: [spotPos['jiuzhou'].X, 8, spotPos['jiuzhou'].Z + 16], target: [spotPos['jiuzhou'].X, 3, spotPos['jiuzhou'].Z] },
-  { pos: [spotPos['shangxiatiantian'].X, 7, spotPos['shangxiatiantian'].Z + 15], target: [spotPos['shangxiatiantian'].X, 3, spotPos['shangxiatiantian'].Z] },
-  { pos: [spotPos['hongciyonghu'].X, 8, spotPos['hongciyonghu'].Z + 15], target: [spotPos['hongciyonghu'].X, 3, spotPos['hongciyonghu'].Z] },
+  { pos: [spotPos['zhengdaguangming'].X, 10, spotPos['zhengdaguangming'].Z + 19], target: [spotPos['zhengdaguangming'].X, 3, spotPos['zhengdaguangming'].Z] },
+  { pos: [spotPos['jiuzhou'].X, 10, spotPos['jiuzhou'].Z + 19], target: [spotPos['jiuzhou'].X, 3, spotPos['jiuzhou'].Z] },
+  { pos: [spotPos['shangxiatiantian'].X, 9, spotPos['shangxiatiantian'].Z + 18], target: [spotPos['shangxiatiantian'].X, 3, spotPos['shangxiatiantian'].Z] },
+  { pos: [spotPos['hongciyonghu'].X, 10, spotPos['hongciyonghu'].Z + 18], target: [spotPos['hongciyonghu'].X, 3, spotPos['hongciyonghu'].Z] },
   { pos: [0, 70, 92], target: [0, 0, 0] }
 ];
 function flyToPos(pos, target, dur = 1400) {
