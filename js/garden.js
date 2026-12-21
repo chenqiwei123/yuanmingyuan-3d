@@ -545,6 +545,8 @@ const heroPlants = [];
     { url: 'assets/models/poc/willow_opt.glb',  name: 'willowH', x: -50.7, z: 7.7,  h: 3.6, crownK: 0.90, rot: 0.5 },
     { url: 'assets/models/poc/peach_opt.glb',  name: 'peachH',  x: -10.8, z: -90.0, h: 3.0, crownK: 0.75, rot: -0.3 },
     { url: 'assets/models/poc/pine_opt.glb',    name: 'pineH',   x: -39.2, z: -89.6, h: 5.0, crownK: 0.62, rot: 0.4 },
+    // #222 Blender 程序化低模塔松（1884 tris）：近距对照位，针簇分层小锥成簇，不拆合批主树
+    { url: 'assets/models/poc/pine_prog.glb',   name: 'pineProgH', x: -43.2, z: -85.6, h: 4.6, crownK: 0.85, rot: 0.9 },
     // 槐：暂留正殿对照位。西洋楼/海晏堂片区建筑与外墙未全量入 collider，探针南北双侧射线核验均被封死
     // （北侧 1.5m 撞建筑合批几何；南侧被横亘灰墙挡住、槐不入画）；待片区开放林缘点出现再迁入。
     { url: 'assets/models/poc/locust_opt.glb', name: 'locustH', anchor: 'zhengdaguangming', dx: 18,  dz: 14,  h: 4.2, crownK: 0.80, rot: 0.2 },

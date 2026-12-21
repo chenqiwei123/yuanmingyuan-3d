@@ -15,6 +15,7 @@ assets/models/poc/*
 !assets/models/poc/willow_opt.glb
 !assets/models/poc/peach_opt.glb
 !assets/models/poc/pine_opt.glb
+!assets/models/poc/pine_prog.glb
 !assets/models/poc/locust_opt.glb
 !assets/models/poc/gazebo_q.glb
 !assets/models/poc/lantern_g.glb
