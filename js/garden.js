@@ -1819,7 +1819,7 @@ const player = new THREE.Group();
 scene.add(player);
 const playerBody = new THREE.Group();
 player.add(playerBody);
-const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '' };
+const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '', bones: {} };
 gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb?v=214', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
@@ -1836,6 +1836,10 @@ gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb?v=214', (gltf) => {
   gltf.animations.forEach((a) => { clips[(a.name || '').split('|').pop().toLowerCase()] = a; });
   playerAvatar.root = root; playerAvatar.body = playerBody;
   playerAvatar.mixer = mixer; playerAvatar.clips = clips; playerAvatar.ready = true;
+  // #220 蹲姿屈腿：缓存髋/膝/踝骨节点，供程序化屈曲（髋/膝屈曲轴为局部 X）
+  const B = {};
+  ['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'].forEach((n) => { B[n] = root.getObjectByName(n); });
+  playerAvatar.bones = B;
   mixers.push(mixer);
 }, undefined, (err) => console.warn('[#211] 主角带骨角色加载失败', err));
 const playerState = {
@@ -1962,6 +1966,29 @@ function applyAvatarAnim(st) {
   av.action = next; av.clipName = clip.name;
 }
 
+// #220 蹲姿程序化屈腿：crouch 时在 idle 基准上叠加髋屈/屈膝/踝回正增量；非 crouch 不干预，由 mixer idle 控制。
+// 屈曲轴为局部 X（左右横轴），左右增量同号；restX 为首帧采集的 idle 基准角。
+const CROUCH_DELTA = {
+  LeftUpLeg: 0.35, LeftLeg: 0.60, LeftFoot: -0.20,
+  RightUpLeg: 0.35, RightLeg: 0.60, RightFoot: -0.20,
+};
+function applyCrouchBones(st, dt) {
+  const b = playerAvatar.bones;
+  if (!b.LeftUpLeg) return;
+  if (!playerAvatar.restX) {
+    playerAvatar.restX = {};
+    for (const n of Object.keys(CROUCH_DELTA)) playerAvatar.restX[n] = b[n].rotation.x;
+  }
+  if (st.pose !== 'crouch') return; // 非蹲姿交回 mixer，不干预腿骨
+  const k = 1 - Math.exp(-18 * dt);
+  for (const [name, d] of Object.entries(CROUCH_DELTA)) {
+    const node = b[name];
+    if (!node) continue;
+    const target = playerAvatar.restX[name] + d;
+    node.rotation.x += (target - node.rotation.x) * k;
+  }
+}
+
 // #188 带骨角色由骨骼驱动四肢与步态；body 包层只保留待机呼吸微起伏，平滑回正，避免与骨骼叠加穿模。
 function animatePlayerAvatar(body, st, dt) {
   const t = st.t || 0;
@@ -2075,6 +2102,7 @@ function updateWalk(dt) {
   animatePerson(player, st.pose, st.t, dt);
   animatePlayerAvatar(playerBody, st, dt);
   applyAvatarAnim(st);
+  applyCrouchBones(st, dt);
   // 草丛穿越：玩家经过时附近草簇沿行进方向/向两侧倒伏拨开，离开后回弹
   if (grassField && grassField.updateGrass) grassField.updateGrass(player.position.x, player.position.z, dt);
 
