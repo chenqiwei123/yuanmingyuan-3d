@@ -508,29 +508,9 @@ const heroDisplay = [];
    排查结论（已更正）：资产/贴图/透明/接地/剔除/HLOD/cull/合批/渲染链路全部正常；
    相机前方注入对照盒正常绘制，先前近景机位看不到系贴脸低机位 + 近景松树遮挡 + 出画所致，非模型问题。
    不挂碰撞/阻挡/地面分区/标签；样板浮动驱动见下方 animate 循环与 js/poc.js L334-341 / L457-468。 */
-(function loadHeroDisplay() {
-  const s = byId('zhengdaguangming');
-  const { X, Z } = toWorld(s.x, s.y);
-  const hx = X, hz = Z + 10; // 殿正前方御道开阔区，避开西侧近景松树；脸朝殿（朝北）
-  gltfLoader.load('assets/models/poc/nazha_opt.glb', (gltf) => {
-    const root = gltf.scene;
-    const holder = new THREE.Group();
-    const body = new THREE.Group();
-    holder.add(body); body.add(root);
-    scene.add(holder);
-    normalizeToHeight(root, 1.9);
-    holder.position.set(hx, 0, hz);
-    holder.rotation.y = Math.PI;
-    root.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true; o.receiveShadow = true;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
-      }
-    });
-    heroDisplay.push({ holder, body, root, phase: 0.7 });
-  }, undefined, (err) => console.warn('[#149] 哪吒观景位加载失败', err));
-})();
+// #232 原 #149 哪吒观景位静态展示件（nazha_opt.glb）已下线：其落点与可操作主角锚点重合，
+// 会与新主角 StylizedChar 叠压；主角位统一由 playerAvatar 承载。heroDisplay 数组保留供导出/空循环兼容。
+(function loadHeroDisplay() {})();
 
 /* #150 四株混元植物精模对照位（本地 A/B）：独立 holder 静态落地，不进程序化树合批、
    不挂碰撞/阻挡/地面分区/标签。松/柳/槐/桃 opt GLB 无骨骼无动画，归一化高度接地。
@@ -1810,16 +1790,16 @@ const keys = {};
 let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
 
-// 玩家角色 avatar（行走漫游时代表操控者）：#211 换国风哪吒 Q 版带骨精模 nazha_rigged（41 骨 / 8 动作）；
-// #214 meshoptimizer 保守减面（面 15.9 万→9.56 万）+ KHR Draco 压缩入库 1.17MB，蒙皮/动画无损；
-// stand/walk/run/jump/attack 五态命中，crouch 无 duck 动作由外层压扁 + idle 兜底。
+// 玩家角色 avatar（行走漫游时代表操控者）：#232 换绑定完善、自带走跑待机 clip 的人形精模 StylizedChar
+// （69 骨 / 待机·走·跑·跳·左右拳击·踢腿·挥手·趴地 等 14 动画；蒙皮权重完整，肢体动作可见）；
+// stand/walk/run/jump/attack/wave/crawl/prone 按姿态状态机命中 clip，crouch 无专用动作由外层压扁 + idle 兜底。
 // holder 承载位置/朝向/落地挤压，body 层承载呼吸起伏，精模根挂 body 下；骨骼动作由 mixer 按姿态状态机驱动。
 const player = new THREE.Group();
 scene.add(player);
 const playerBody = new THREE.Group();
 player.add(playerBody);
 const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '', bones: {} };
-gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb?v=214', (gltf) => {
+gltfLoader.load('assets/models/poc/StylizedChar.glb?v=232', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
   root.traverse((o) => {
@@ -1948,15 +1928,18 @@ function applyPose(g, pose, st, dt) {
   g.position.y = st.pos.y;
 }
 
-// #188 带骨角色姿态→动作映射：骨骼动画由 mixer 驱动，body 层不再叠加四肢/扭转摆动。
+// #232 主角换绑定完善角色（StylizedChar）：自带 clip 归一化名 iddle/walk_cycle/run_cycle/
+// jump/punch_l/punch_r/kick_l/kick_r/wave/falling/grag_on_ground/chating_01；骨骼由 mixer 驱动。
 const AVATAR_CLIP = {
-  stand: 'idle', walk: 'walk', run: 'run', jump: 'jump',
-  attack: 'punch', crouch: 'duck', crawl: 'idle', prone: 'idle'
+  stand: 'iddle', walk: 'walk_cycle', run: 'run_cycle', jump: 'jump',
+  attack: 'punch_l', crouch: 'iddle', crawl: 'grag_on_ground', prone: 'grag_on_ground',
+  wave: 'wave', greet: 'chating_01'
 };
 function applyAvatarAnim(st) {
   const av = playerAvatar;
   if (!av.mixer) return;
-  const clip = av.clips[AVATAR_CLIP[st.pose] || 'idle'] || av.clips.idle;
+  const fallback = av.clips.iddle || av.clips[Object.keys(av.clips)[0]];
+  const clip = av.clips[AVATAR_CLIP[st.pose] || 'iddle'] || fallback;
   if (!clip) return;
   if (av.clipName === clip.name) return;
   const next = av.mixer.clipAction(clip);
@@ -2088,6 +2071,8 @@ function updateWalk(dt) {
   else if (crouch) st.pose = 'crouch';
   else if (speedH > 0.6) st.pose = sprint ? 'run' : 'walk';
   else st.pose = 'stand';
+  // 探针/调试钩子：注入 forcePose 强制姿态（无注入不干预状态机）
+  if (window.__DEBUG && window.__DEBUG.forcePose) st.pose = window.__DEBUG.forcePose;
 
   // —— 角色朝向平滑转向（最短弧插值，避免瞬切）——
   if (speedH > 0.6) {
@@ -2305,7 +2290,7 @@ window.__DEBUG = {
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
   labelMeta, labels,
-  player, playerState, animatePerson, npcs, touch, colliders, gp, grassField, waterBodies,
+  player, playerState, animatePerson, applyAvatarAnim, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, nearBuilding, camHitDistance,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
