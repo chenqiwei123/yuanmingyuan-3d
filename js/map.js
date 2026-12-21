@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { classifyScene } from './buildings.js?v=40';
+import { classifyScene } from './buildings.js?v=43';
 
 /* ---------- 基础场景 ---------- */
 const scene = new THREE.Scene();
