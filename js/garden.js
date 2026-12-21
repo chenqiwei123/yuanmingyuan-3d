@@ -1811,15 +1811,16 @@ const keys = {};
 let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
 
-// 玩家角色 avatar（行走漫游时代表操控者）：#211 换国风哪吒 Q 版带骨精模 nazha_rigged（41 骨 / 8 动作，
-// KHR Draco 几何压缩入库 1.33MB；造型与圆明园国风语境一致；stand/walk/run/jump/attack 五态命中，crouch 无 duck 动作由 idle 兜底）。
+// 玩家角色 avatar（行走漫游时代表操控者）：#211 换国风哪吒 Q 版带骨精模 nazha_rigged（41 骨 / 8 动作）；
+// #214 meshoptimizer 保守减面（面 15.9 万→9.56 万）+ KHR Draco 压缩入库 1.17MB，蒙皮/动画无损；
+// stand/walk/run/jump/attack 五态命中，crouch 无 duck 动作由外层压扁 + idle 兜底。
 // holder 承载位置/朝向/落地挤压，body 层承载呼吸起伏，精模根挂 body 下；骨骼动作由 mixer 按姿态状态机驱动。
 const player = new THREE.Group();
 scene.add(player);
 const playerBody = new THREE.Group();
 player.add(playerBody);
 const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '' };
-gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb', (gltf) => {
+gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb?v=214', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
   root.traverse((o) => {
