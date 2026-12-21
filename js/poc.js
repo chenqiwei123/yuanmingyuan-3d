@@ -251,7 +251,6 @@ const placeModel = createPlacer(loader, scene, mixers, loaded);
 
 const VIEWS = {
   overview: { pos: [22, 22, 40], tgt: [10, 1.5, 3] },
-  hall: { pos: [11, 4.8, 12.8], tgt: [11, 3.4, -5.6] },
   hero: { pos: [10, 1.68, 25.0], tgt: [10, 1.08, 20.8] },
   birds: { pos: [15.5, 5.2, 17.5], tgt: [11, 3.6, 9] },
   pond: { pos: [15.5, 7.5, 16.5], tgt: [11, -0.35, 9] },
@@ -269,10 +268,7 @@ function setView(name) {
 
 async function boot() {
   const tasks = [
-    // 主建筑：腾讯混元3D 免费额度生成的清代重檐歇山官式大殿（PBR 贴图高模，PoC 直载；转正主站需 Draco/Meshopt+KTX2+LOD）
-    // 原始盒 2.2(x)×1.286(y)×1.571(z)，正面朝 +Z（inspect front 相机在 +Z 见正立面）；targetH=7.2 → 宽约12.3/深约8.8
-    // 落位池塘正北中轴 (11,-5.6)，台基南缘 z≈-1.2，与池塘北缘 z=0.8 留约2.0岸线；正面朝南(+Z)隔水望南岸主角
-    placeModel('assets/models/poc/qingdian_opt.glb', { name: 'hall', x: 11, z: -5.6, targetH: 7.2, rotY: 0, noOutline: true }),
+    // 旧混元重檐大殿 GLB（qingdian_opt.glb）已下线：形制与史料单檐七间不符，主站正殿改程序化单檐殿；PoC 样板不再加载。
     // 塘边红瓦木构凉亭(CC0)作水榭，落于八角石台基上；红灯笼(CC-BY)置于亭下
     placeModel('assets/models/poc/gazebo_q.glb', { name: 'gazebo', x: -3.8, y: 0.35, z: 4.2, targetH: 3.6, rotY: 0.9 }),
     placeModel('assets/models/poc/lantern_g.glb', { name: 'lantern1', x: -3.0, y: 0.35, z: 4.9, targetH: 1.4, rotY: 0 }),

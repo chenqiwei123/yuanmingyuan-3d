@@ -10,7 +10,6 @@ __pycache__/
 # #136 GLB 样板：poc 目录整体忽略，仅放开 16.10 白名单 A 表 15 个 GLB
 # 其余 hunyuan/textured 高模、许可未知 hall、未采用备选均不入库
 assets/models/poc/*
-!assets/models/poc/qingdian_opt.glb
 !assets/models/poc/nazha_opt.glb
 !assets/models/poc/willow_opt.glb
 !assets/models/poc/peach_opt.glb
