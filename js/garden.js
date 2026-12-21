@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, box, buildBuilding, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge, makePlaque } from './buildings.js?v=43';
+import { M, box, buildBuilding, createHall, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge, makePlaque } from './buildings.js?v=43';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=17';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=10';
 import { createTouchControls } from './mobile.js?v=1';
@@ -502,6 +502,25 @@ loadModel('xieqiqu', 'assets/models/xieqiqu.glb', 11);
 // #136 混元3D 清代重檐歇山官式大殿（PBR 压缩 opt 版），替换正大光明程序化正殿做对照；
 // 原生盒 2.2(x)×1.286(y)×1.572(z)，正面朝 +Z（朝南）；targetH=12 与海晏堂同尺度。
 loadModel('zhengdaguangming', 'assets/models/poc/qingdian_opt.glb', 12);
+
+/* #224b 正殿形制对照位：按史料程序化生成单檐七间、前后出廊、灰瓦卷棚歇山（hip 近似）大殿，
+   与西侧混元 GLB（重檐两层、约五间）并排陈列，供形制目检比对。独立 holder，不进碰撞/标签/地面分区/静态合批。 */
+(function loadHallReference() {
+  const s = byId('zhengdaguangming');
+  const { X, Z } = toWorld(s.x, s.y);
+  const ref = createHall({
+    bays: 7, depth: 5, wallH: 3.4, roofH: 1.9,
+    columns: true, backDoor: true, doubleEave: false,
+    roofType: 'hip', roofMat: M.roofG, wallMat: M.wall,
+    name: '正大光明'
+  });
+  const holder = new THREE.Group();
+  holder.add(ref);
+  holder.position.set(X + 26, 0, Z + 4);
+  markStatic(holder); // #115 静态合批，避免独立构件拉高 draw call
+  scene.add(holder);
+  ref.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+})();
 
 /* #149 哪吒观景位（B1 对照）：混元精模静态落地 + 踏莲轻浮动，独立展示，
    不挂建筑碰撞/相机阻挡/地面分区/标签/合批；不影响程序化主角行走系统。
