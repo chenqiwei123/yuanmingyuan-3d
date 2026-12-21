@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, box, buildBuilding, createHall, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge, makePlaque } from './buildings.js?v=43';
+import { M, box, buildBuilding, createHall, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=43';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=17';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=10';
 import { createTouchControls } from './mobile.js?v=1';
@@ -435,29 +435,7 @@ function loadModel(id, url, targetHeight) {
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
     addModelCollider(obj);
-    // #163 正殿混元 GLB 自带 AI 伪字匾（小蓝块）不可读，在明间上层檐下叠加程序化真实殿名匾遮盖
-    if (id === 'zhengdaguangming') {
-      const b = new THREE.Box3().setFromObject(obj);
-      const pw = (b.max.x - b.min.x) * 0.18;
-      const cx = (b.min.x + b.max.x) / 2, cy = b.min.y + (b.max.y - b.min.y) * 0.62;
-      const plaque = makePlaque('正大光明', pw);
-      plaque.name = 'plaque_zhengda';
-      plaque.position.set(cx, cy, b.max.z + 0.06);
-      scene.add(plaque);
-      // #167 北立面（背面）额枋中央同款伪字块；背面不挂殿名匾，叠一块与木构融合的深棕素板
-      // （无金边贴图）贴北立面遮住伪字，避免成为第二块醒目匾。
-      const back = new THREE.Group();
-      const bw = (b.max.x - b.min.x) * 0.20, bh = bw * 0.3125;
-      const backBoard = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.03), M.woodDk);
-      back.add(backBoard);
-      back.name = 'plaque_zhengda_back';
-      back.position.set(cx, cy, b.min.z - 0.06);
-      back.rotation.y = Math.PI;
-      scene.add(back);
-      // #173 二层明间檐下另有一块 GLB 自带 AI 伪字竖牌（正立面，约盒高 0.86）。
-      // 程序化叠加素板被二层前凸檐件遮挡、未能遮住（探针核验：板在场景内/视锥内/不透明，
-      // 但渲染不可见）；与 #167 残留同类，根治需回 Blender/混元重绘 GLB 贴图，本轮挂账。
-    }
+    // #226 正殿已改用程序化单檐七间殿（buildMainHall），原 GLB 伪字匾/背面素板/二层竖牌遮盖分支随之移除。
     // 精确盒已加入（半宽≤6.5 < 占位 r=10），移除该 glb 的占位圆，避免长期挡住院落
     for (let k = colliders.length - 1; k >= 0; k--) {
       if (colliders[k]._glbPlaceholder === id) colliders.splice(k, 1);
@@ -499,13 +477,10 @@ loadModel('haiyantang', 'assets/models/haiyantang.glb', 12);
 // 未归一化时南延到 z=-46 与北岸寺群重叠（黄弧压宝相寺、喷泉棕蛋落西湖湾）。统一压到高 11m
 // （scale≈0.63，占地 x20.5..49.5 / z-90.3..-59.1），与海晏堂 12m 同尺度，且与东移后的寺群 x≥70 分离。
 loadModel('xieqiqu', 'assets/models/xieqiqu.glb', 11);
-// #136 混元3D 清代重檐歇山官式大殿（PBR 压缩 opt 版），替换正大光明程序化正殿做对照；
-// 原生盒 2.2(x)×1.286(y)×1.572(z)，正面朝 +Z（朝南）；targetH=12 与海晏堂同尺度。
-loadModel('zhengdaguangming', 'assets/models/poc/qingdian_opt.glb', 12);
 
-/* #224b 正殿形制对照位：按史料程序化生成单檐七间、前后出廊、灰瓦卷棚歇山（hip 近似）大殿，
-   与西侧混元 GLB（重檐两层、约五间）并排陈列，供形制目检比对。独立 holder，不进碰撞/标签/地面分区/静态合批。 */
-(function loadHallReference() {
+/* #226 正殿本体：按史料程序化生成单檐七间、前后出廊、灰瓦卷棚歇山（hip 近似）大殿，
+   取代原混元重檐两层 GLB（形制与史料单檐七间不符）。挂碰撞/相机阻挡/地面分区，纳入 #115 静态合批。 */
+(function buildMainHall() {
   const s = byId('zhengdaguangming');
   const { X, Z } = toWorld(s.x, s.y);
   const ref = createHall({
@@ -516,10 +491,13 @@ loadModel('zhengdaguangming', 'assets/models/poc/qingdian_opt.glb', 12);
   });
   const holder = new THREE.Group();
   holder.add(ref);
-  holder.position.set(X + 26, 0, Z + 4);
-  markStatic(holder); // #115 静态合批，避免独立构件拉高 draw call
+  holder.position.set(X, 0, Z);
+  markStatic(holder); // #115 静态合批
   scene.add(holder);
   ref.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  addBox(holder);
+  collectGroundZones(holder);
+  addCameraBlocker(holder);
 })();
 
 /* #149 哪吒观景位（B1 对照）：混元精模静态落地 + 踏莲轻浮动，独立展示，
@@ -691,7 +669,7 @@ SCENES.forEach((s) => {
     waterHoles.push({ x: X, z: Z - 3.8 * hs, rx: 15 * hs, rz: 17 * hs });
   }
 
-  // 两个 glb 已单独加载，其余生成程序化建筑
+  // 海晏堂/谐奇趣为单独加载的 GLB；正殿由 buildMainHall 程序化单檐七间殿生成；三者均不走常规 buildBuilding
   if (s.id !== 'haiyantang' && s.id !== 'xieqiqu' && s.id !== 'zhengdaguangming') {
     const b = buildBuilding(s);
     // 水中大岛（九洲清晏）整体抬升 0.15，使岛基顶(局部 y=0)露出后湖水面(y=0.04)；
