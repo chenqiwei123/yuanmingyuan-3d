@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=16';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createDayNight } from './nature.js?v=9';
 import { createTouchControls } from './mobile.js?v=1';
-import { createGameplay } from './gameplay.js?v=16';
+import { createGameplay } from './gameplay.js?v=17';
 import { makeTree } from './buildings.js?v=40';
 // #111 多页对齐：与全园页同一套和平精英式画面增强层
 import { createPostFX, createEnvironment, createWeather, createSkyExtras, applyGrassWind, updateGrassWind, createWaterMaterial, createWildlife, createQualityManager } from './fx.js?v=8';
