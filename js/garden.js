@@ -1811,14 +1811,15 @@ const keys = {};
 let yaw = Math.atan2(camera.position.x, camera.position.z);
 let pitch = 0.35;
 
-// 玩家角色 avatar（行走漫游时代表操控者）：#188 换 CC0 带骨 Q 版角色 PlatformerChar（29 骨 / 18 动作），
+// 玩家角色 avatar（行走漫游时代表操控者）：#211 换国风哪吒 Q 版带骨精模 nazha_rigged（41 骨 / 8 动作，
+// KHR Draco 几何压缩入库 1.33MB；造型与圆明园国风语境一致；stand/walk/run/jump/attack 五态命中，crouch 无 duck 动作由 idle 兜底）。
 // holder 承载位置/朝向/落地挤压，body 层承载呼吸起伏，精模根挂 body 下；骨骼动作由 mixer 按姿态状态机驱动。
 const player = new THREE.Group();
 scene.add(player);
 const playerBody = new THREE.Group();
 player.add(playerBody);
 const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '' };
-gltfLoader.load('assets/models/poc/PlatformerChar.glb', (gltf) => {
+gltfLoader.load('assets/models/poc/nazha_rigged_draco.glb', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
   root.traverse((o) => {
@@ -1835,7 +1836,7 @@ gltfLoader.load('assets/models/poc/PlatformerChar.glb', (gltf) => {
   playerAvatar.root = root; playerAvatar.body = playerBody;
   playerAvatar.mixer = mixer; playerAvatar.clips = clips; playerAvatar.ready = true;
   mixers.push(mixer);
-}, undefined, (err) => console.warn('[#188] 主角带骨角色加载失败', err));
+}, undefined, (err) => console.warn('[#211] 主角带骨角色加载失败', err));
 const playerState = {
   pos: new THREE.Vector3(camera.position.x, 0, camera.position.z),
   vel: new THREE.Vector3(),          // 水平速度（加速度/阻尼模型）
