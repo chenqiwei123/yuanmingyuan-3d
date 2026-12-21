@@ -1799,14 +1799,22 @@ scene.add(player);
 const playerBody = new THREE.Group();
 player.add(playerBody);
 const playerAvatar = { root: null, body: null, ready: false, mixer: null, clips: {}, action: null, clipName: '', bones: {} };
-gltfLoader.load('assets/models/poc/StylizedChar.glb?v=232', (gltf) => {
+gltfLoader.load('assets/models/poc/StylizedChar.glb?v=233', (gltf) => {
   const root = gltf.scene;
   normalizeToHeight(root, 1.7);
   root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true; o.receiveShadow = true;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => { if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6; });
+      // #233-1 现代卡通配色 → 国风古装（仅改材质颜色，蒙皮/几何/动画不动）：朱红上衣 / 墨青下裳 / 皂黑靴 / 乌黑发
+      const GF = {
+        shirt_01: 0x9c3226, shorts_01: 0x1f2f38, boots_01: 0x33271f,
+        brown_hair_01: 0x241a12, darkbrown_hair_01: 0x1a120c,
+      };
+      mats.forEach((m) => {
+        if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6;
+        if (m && m.name) { const c = GF[m.name.toLowerCase()]; if (c != null) m.color.setHex(c); }
+      });
     }
   });
   playerBody.add(root);
@@ -1815,9 +1823,9 @@ gltfLoader.load('assets/models/poc/StylizedChar.glb?v=232', (gltf) => {
   gltf.animations.forEach((a) => { clips[(a.name || '').split('|').pop().toLowerCase()] = a; });
   playerAvatar.root = root; playerAvatar.body = playerBody;
   playerAvatar.mixer = mixer; playerAvatar.clips = clips; playerAvatar.ready = true;
-  // #220 蹲姿屈腿：缓存髋/膝/踝骨节点，供程序化屈曲（髋/膝屈曲轴为局部 X）
+  // #233-3 蹲姿屈腿：缓存新模型髋/膝/踝骨节点（加载后节点名点号被去除：UpperLegL/LowerLegL/FootL 左右）
   const B = {};
-  ['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'].forEach((n) => { B[n] = root.getObjectByName(n); });
+  ['UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR'].forEach((n) => { B[n] = root.getObjectByName(n); });
   playerAvatar.bones = B;
   mixers.push(mixer);
 }, undefined, (err) => console.warn('[#211] 主角带骨角色加载失败', err));
@@ -1948,26 +1956,32 @@ function applyAvatarAnim(st) {
   av.action = next; av.clipName = clip.name;
 }
 
-// #220 蹲姿程序化屈腿：crouch 时在 idle 基准上叠加髋屈/屈膝/踝回正增量；非 crouch 不干预，由 mixer idle 控制。
-// 屈曲轴为局部 X（左右横轴），左右增量同号；restX 为首帧采集的 idle 基准角。
-const CROUCH_DELTA = {
-  LeftUpLeg: 0.35, LeftLeg: 0.60, LeftFoot: -0.20,
-  RightUpLeg: 0.35, RightLeg: 0.60, RightFoot: -0.20,
+// #233-3 蹲姿程序化屈腿：新模型髋/膝/踝屈曲轴均为局部 Z（探针逐轴判定：X=扭转、Y=外展、Z=屈伸），左右镜像反号；rest 为首帧 idle 基准角。
+const CROUCH_POSE = {
+  UpperLegL:  { axis: 'z', d:  0.55 },
+  LowerLegL:  { axis: 'z', d: -0.75 },
+  FootL:      { axis: 'z', d:  0.18 },
+  UpperLegR:  { axis: 'z', d: -0.55 },
+  LowerLegR:  { axis: 'z', d:  0.75 },
+  FootR:      { axis: 'z', d: -0.18 },
 };
 function applyCrouchBones(st, dt) {
   const b = playerAvatar.bones;
-  if (!b.LeftUpLeg) return;
-  if (!playerAvatar.restX) {
-    playerAvatar.restX = {};
-    for (const n of Object.keys(CROUCH_DELTA)) playerAvatar.restX[n] = b[n].rotation.x;
+  if (!b['UpperLegL']) return;
+  if (!playerAvatar.restPose) {
+    playerAvatar.restPose = {};
+    for (const n of Object.keys(CROUCH_POSE)) {
+      const cfg = CROUCH_POSE[n];
+      playerAvatar.restPose[n] = b[n].rotation[cfg.axis];
+    }
   }
   if (st.pose !== 'crouch') return; // 非蹲姿交回 mixer，不干预腿骨
   const k = 1 - Math.exp(-18 * dt);
-  for (const [name, d] of Object.entries(CROUCH_DELTA)) {
+  for (const [name, cfg] of Object.entries(CROUCH_POSE)) {
     const node = b[name];
     if (!node) continue;
-    const target = playerAvatar.restX[name] + d;
-    node.rotation.x += (target - node.rotation.x) * k;
+    const target = playerAvatar.restPose[name] + cfg.d;
+    node.rotation[cfg.axis] += (target - node.rotation[cfg.axis]) * k;
   }
 }
 
@@ -2290,7 +2304,7 @@ window.__DEBUG = {
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
   labelMeta, labels,
-  player, playerState, animatePerson, applyAvatarAnim, npcs, touch, colliders, gp, grassField, waterBodies,
+  player, playerState, animatePerson, applyAvatarAnim, applyCrouchBones, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, nearBuilding, camHitDistance,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
