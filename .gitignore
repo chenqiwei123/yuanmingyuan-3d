@@ -30,3 +30,7 @@ assets/models/poc/*
 
 # 未被源码引用的 vendor 几何残留，禁入库
 js/vendor/three/examples/jsm/geometries/
+
+# #231 Blender 诊断中间产物（报告 JSON / 摆姿截图），脚本本身入库
+tools/blender/**/*.json
+tools/blender/pose/
