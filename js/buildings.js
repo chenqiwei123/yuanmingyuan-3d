@@ -1634,6 +1634,13 @@ export function createWatersideComplex(spec = {}) {
     const pav = createHall({ bays: 3, roofType: 'pyramid', wallH: 2.6, roofH: 1.8, columns: true });
     pav.position.y = 0.3;
     g.add(pav);
+    // 流杯亭曲水：亭周一圈折槽（石岸+薄水），示意兰亭曲水流杯
+    const chan = (x, z, w, d) => {
+      box(w, 0.14, d, M.stoneDk, x, 0.07, z, g);
+      box(w - 0.18, 0.08, d - 0.18, M.poolWater, x, 0.1, z, g);
+    };
+    chan(0, 2.9, 6.0, 0.5); chan(0, -2.9, 6.0, 0.5);
+    chan(3.2, 0, 0.5, 5.4); chan(-3.2, 0, 0.5, 5.4);
   } else {
     const hall = createHall({ bays: 4, depth: 4.5, wallH: 2.8, roofH: 1.8, columns: true });
     hall.position.y = 0.3;
@@ -1782,6 +1789,13 @@ export function createCrossHall(spec = {}) {
     wing.position.set(x, 0.6, z);
     g.add(wing);
   });
+  // 田字殿：四面围廊 + 中间十字廊。四角短廊连接翼端，围成田字外框（史料四面各七间、33 间、中作十字廊）。
+  [-1, 1].forEach((s) => {
+    const ns = makeCorridor(4.4); ns.rotation.y = Math.PI / 2; ns.position.set(s * 2.3, 0.6, 4.6); g.add(ns);
+    const ns2 = makeCorridor(4.4); ns2.rotation.y = Math.PI / 2; ns2.position.set(s * 2.3, 0.6, -4.6); g.add(ns2);
+    const ew = makeCorridor(4.4); ew.position.set(4.6, 0.6, s * 2.3); g.add(ew);
+    const ew2 = makeCorridor(4.4); ew2.position.set(-4.6, 0.6, s * 2.3); g.add(ew2);
+  });
   attachColliders(g);
   g.scale.setScalar(spec.scale || 0.9);
   return shadowify(g);
@@ -1926,6 +1940,39 @@ export function createWesternComplex(spec = {}) {
     g.add(gate);
     box(5, 1.8, 0.4, M.brick, -4.5, 0.9, 0, g);
     box(5, 1.8, 0.4, M.brick, 4.5, 0.9, 0, g);
+    g.scale.setScalar(scale);
+    return shadowify(g);
+  }
+
+  if (westSub === 'maze') {
+    // 万花阵（黄花阵）：史料南北 89m、东西 59m，墙高约 1.2m 卍字雕花，中心八方西式石亭、两石狮驮宝瓶喷水。
+    // 缩略比例下外框 16×10.6m，矮墙 0.9m；外圈+内回字+内部隔墙交错留口，形成迂回迷宫路网。
+    const W = 16, D = 10.6, T = 0.35, H = 0.9;
+    box(W, 0.24, D, M.stone, 0, 0.12, 0, g); // 平地台基
+    const seg = (x, z, w, d) => box(w, H, d, M.brick, x, H / 2, z, g);
+    // 外圈（南留东口、北留西口、东留南口、西留北口）
+    seg(-4.5, D / 2 - T / 2, 6.6, T); seg(2.6, D / 2 - T / 2, 2.8, T);
+    seg(3.3, -D / 2 + T / 2, 9.0, T); seg(-2.6, -D / 2 + T / 2, 2.8, T);
+    seg(W / 2 - T / 2, -2.55, T, 5.1); seg(W / 2 - T / 2, 1.0, T, 2.0);
+    seg(-W / 2 + T / 2, 2.55, T, 5.1); seg(-W / 2 + T / 2, -1.0, T, 2.0);
+    // 内回字四边（中部留口，与外圈口位错开）
+    seg(-3.2, 2.9, 3.2, T); seg(3.2, 2.9, 3.2, T);
+    seg(-3.2, -2.9, 3.2, T); seg(3.2, -2.9, 3.2, T);
+    seg(4.82, -1.45, T, 2.9); seg(4.82, 1.45, T, 2.9);
+    seg(-4.82, -1.45, T, 2.9); seg(-4.82, 1.45, T, 2.9);
+    // 内部隔墙（避开中心亭 x∈[-1.7,1.7]、z∈[-1.6,1.6]，口位交错迂回）
+    seg(-1.2, -2.25, T, 1.3); seg(1.2, 2.25, T, 1.3);
+    seg(-3.0, 0, 3.6, T); seg(3.0, 0, 3.6, T);
+    // 中心八方西式亭
+    const pav = createHall({ bays: 2, depth: 3.2, roofType: 'pyramid', columns: true, wallH: 1.9, roofH: 1.3, wallMat: M.western });
+    pav.position.y = 0.24;
+    g.add(pav);
+    // 两石狮驮宝瓶（喷水铜管示意）
+    [-1, 1].forEach((s) => {
+      const lion = makeLion(0.7); lion.position.set(s * 2.2, 0.24, 0.5); g.add(lion);
+      cyl(0.14, 0.1, 0.34, M.gold, s * 2.2, 0.24 + 0.95, 0.5, g, 10);
+    });
+    g.userData.colliders = [{ cx: 0, cz: 0, w: 3.4, d: 3.2 }];
     g.scale.setScalar(scale);
     return shadowify(g);
   }
@@ -2735,7 +2782,7 @@ const ID_OVERRIDES = {
   haiyuekaijin:   { variant: 'island' },
   xushuilou:      { variant: 'western', westSub: 'tower', scale: 0.7 },
   // #88c 西部西洋楼西排：谐奇趣/海晏堂 glb 为真实尺度大组团，相邻程序化建筑收尺度并由 garden.js LAYOUT_FIX 错动避让
-  wanhuazhen:     { variant: 'western', scale: 0.8 },   // 万花阵迷宫（北排）
+  wanhuazhen:     { variant: 'western', westSub: 'maze', scale: 0.8 },   // 万花阵迷宫（北排）：矩阵矮墙+中心八方亭
   yangquelong:    { variant: 'western', scale: 0.85 },   // 养雀笼（南排长廊）
   wuzhuting:      { variant: 'western', scale: 0.8 },    // 五竹亭（北排）
   fangwaiguan:    { variant: 'western', scale: 0.85 },   // 方外观（海晏堂正西）
