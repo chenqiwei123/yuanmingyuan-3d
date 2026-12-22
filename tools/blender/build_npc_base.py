@@ -389,6 +389,56 @@ def build(role):
                 pb[name].keyframe_insert('rotation_euler', frame=f)
             pb['Chest'].keyframe_insert('location', frame=f)
             pb['Hips'].keyframe_insert('location', frame=f)
+
+        # Guard：挺胸直立、双臂贴体、头部缓慢左右扫视（循环 24 帧）
+        guard = bpy.data.actions.new('Guard')
+        arm.animation_data.action = guard
+        for f in range(n + 1):
+            t = 2 * math.pi * f / n
+            pb['Spine'].rotation_euler = (-0.03, 0, 0)
+            pb['Chest'].rotation_euler = (-0.03, 0, 0)
+            pb['LeftArm'].rotation_euler = (0.06, 0, 0)
+            pb['RightArm'].rotation_euler = (0.06, 0, 0)
+            pb['LeftForeArm'].rotation_euler = (0, 0, 0)
+            pb['RightForeArm'].rotation_euler = (0, 0, 0)
+            pb['Head'].rotation_euler = (math.sin(t * 0.8) * 0.04, math.sin(t * 0.5) * 0.4, 0)
+            for name in pb:
+                pb[name].keyframe_insert('rotation_euler', frame=f)
+
+        # Work：前倾劳作、双臂交替前伸下压、双腿分立、头微低（循环 24 帧）
+        work = bpy.data.actions.new('Work')
+        arm.animation_data.action = work
+        for f in range(n + 1):
+            t = 2 * math.pi * f / n
+            sw = math.sin(t * 1.1)
+            pb['Spine'].rotation_euler = (0.16, 0, 0)
+            pb['Chest'].rotation_euler = (0.10, 0, 0)
+            pb['RightArm'].rotation_euler = (0.55 + sw * 0.25, 0, 0)
+            pb['LeftArm'].rotation_euler = (0.30 - sw * 0.15, 0, 0)
+            pb['RightForeArm'].rotation_euler = (0.30, 0, 0)
+            pb['LeftForeArm'].rotation_euler = (0.30, 0, 0)
+            pb['LeftUpLeg'].rotation_euler = (0, 0, 0.06)
+            pb['RightUpLeg'].rotation_euler = (0, 0, -0.06)
+            pb['Head'].rotation_euler = (0.14, 0, 0)
+            for name in pb:
+                pb[name].keyframe_insert('rotation_euler', frame=f)
+
+        # Shelter：缩身前倾、双臂前抬胸前合拢、低头瑟缩（循环 24 帧）
+        shel = bpy.data.actions.new('Shelter')
+        arm.animation_data.action = shel
+        for f in range(n + 1):
+            t = 2 * math.pi * f / n
+            pb['Spine'].rotation_euler = (0.10, 0, 0)
+            pb['Chest'].rotation_euler = (0.08, 0, 0)
+            pb['LeftArm'].rotation_euler = (0.50, 0, 0.50)
+            pb['RightArm'].rotation_euler = (0.50, 0, -0.50)
+            pb['LeftForeArm'].rotation_euler = (0.60, 0, 0)
+            pb['RightForeArm'].rotation_euler = (0.60, 0, 0)
+            pb['LeftUpLeg'].rotation_euler = (0.06, 0, 0)
+            pb['RightUpLeg'].rotation_euler = (0.06, 0, 0)
+            pb['Head'].rotation_euler = (0.16, math.sin(t * 0.6) * 0.12, 0)
+            for name in pb:
+                pb[name].keyframe_insert('rotation_euler', frame=f)
         bpy.ops.object.mode_set(mode='OBJECT')
 
     add_actions()

@@ -113,7 +113,7 @@ function loadNpcGlbTemplates() {
   if (glbLoading) return glbLoading;
   const loader = new GLTFLoader();
   glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
-    loader.load(`assets/models/poc/npc_${role}.glb?v=257`, (gltf) => {
+    loader.load(`assets/models/poc/npc_${role}.glb?v=258`, (gltf) => {
       _normalizeObj(gltf.scene, 1.7);
       glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
       res();
@@ -165,7 +165,8 @@ function animateGlb(g, pose, dt) {
   const mixer = g.userData.mixer, clips = g.userData.clips;
   if (!mixer || !clips) return;
   const dtc = typeof dt === 'number' && dt > 0 ? dt : 0.016;
-  const want = (pose === 'walk' || pose === 'run') ? 'walk' : 'idle';
+  const poseClip = { walk: 'walk', run: 'walk', guard: 'guard', work: 'work', shelter: 'shelter' };
+  const want = poseClip[pose] || 'idle';
   const clip = clips[want] || clips.idle || clips.walk;
   if (!clip) return;
   if (g.userData._glbClip !== want) {
@@ -177,8 +178,8 @@ function animateGlb(g, pose, dt) {
     g.userData._glbClip = want;
   }
   mixer.update(dtc);
-  // 眨眼：对齐程序化基线，约 4.4s 一次、闭合 0.16s；只压眼球部件，眉/眼线不动
   g.userData._glbTime = (g.userData._glbTime || 0) + dtc;
+  // 眨眼：对齐程序化基线，约 4.4s 一次、闭合 0.16s；只压眼球部件，眉/眼线不动
   const eyes = g.userData.eyeMeshes;
   if (eyes && eyes.length) {
     if (typeof g.userData._blinkOff !== 'number') g.userData._blinkOff = Math.random() * 4.4;
