@@ -113,7 +113,7 @@ function loadNpcGlbTemplates() {
   if (glbLoading) return glbLoading;
   const loader = new GLTFLoader();
   glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
-    loader.load(`assets/models/poc/npc_${role}.glb?v=256`, (gltf) => {
+    loader.load(`assets/models/poc/npc_${role}.glb?v=257`, (gltf) => {
       _normalizeObj(gltf.scene, 1.7);
       glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
       res();
@@ -158,9 +158,13 @@ function animateGlb(g, pose, dt) {
   if (!mixer || !clips) return;
   const want = (pose === 'walk' || pose === 'run') ? 'walk' : 'idle';
   const clip = clips[want] || clips.idle || clips.walk;
-  if (g.userData._glbClip !== want && clip) {
-    if (mixer.stopAllActions) mixer.stopAllActions(); else mixer.stopAllAction();
-    mixer.clipAction(clip).play();
+  if (!clip) return;
+  if (g.userData._glbClip !== want) {
+    const prev = g.userData._glbAction;
+    const next = mixer.clipAction(clip);
+    if (prev && prev !== next) prev.fadeOut(0.25);
+    next.reset().fadeIn(0.25).play();
+    g.userData._glbAction = next;
     g.userData._glbClip = want;
   }
   mixer.update(typeof dt === 'number' && dt > 0 ? dt : 0.016);

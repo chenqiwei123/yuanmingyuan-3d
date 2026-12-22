@@ -312,6 +312,30 @@ def build(role):
     arm.scale = (sc, sc, sc)
 
     # ---------- 动画 clip：Idle（呼吸/微动）+ Walk（摆臂摆腿起伏） ----------
+    def idle_pose(role):
+        # 身份侍立仪态基位。骨轴探针实测（LeftArm）：绕 local X 前抬、绕 local Z 身前横收、
+        # 绕 local Y 侧外展。左臂在 -X 肩：横收 z>0、外展 y>0；右臂在 +X 肩对称取反。
+        # arm 分量 = [前抬 x, 外展 y, 横收 z]；fore = 肘屈 x。
+        arm = {'L': [0.0, 0.0, 0.0], 'R': [0.0, 0.0, 0.0]}
+        fore = {'L': 0.0, 'R': 0.0}
+        if role in ('official', 'attendant', 'guest', 'guard'):
+            # 长袍男性/侍卫：双臂交叠腹前，肘微屈，仪态端正
+            arm['L'] = [0.38, 0.0, 0.30]; arm['R'] = [0.38, 0.0, -0.30]
+            fore['L'] = 0.28; fore['R'] = 0.28
+        elif role == 'lady':
+            # 女眷：拢袖身前，头微低含蓄
+            arm['L'] = [0.38, 0.0, 0.26]; arm['R'] = [0.38, 0.0, -0.26]
+            fore['L'] = 0.30; fore['R'] = 0.30
+        elif role == 'vendor':
+            # 商贩：一手叉腰屈肘、一手前摊招揽
+            arm['L'] = [0.20, 0.0, 0.30]; arm['R'] = [0.45, 0.0, 0.0]
+            fore['L'] = 0.30; fore['R'] = 0.20
+        elif role == 'child':
+            # 孩童：双臂微张外展、轻快站立
+            arm['L'] = [0.12, 0.42, 0.0]; arm['R'] = [0.12, -0.42, 0.0]
+            fore['L'] = 0.12; fore['R'] = 0.12
+        return arm, fore
+
     def add_actions():
         bpy.context.view_layer.objects.active = arm
         bpy.ops.object.mode_set(mode='POSE')
@@ -321,38 +345,50 @@ def build(role):
         arm.animation_data_create()
         n = 24
 
-        # Walk：对角摆臂摆腿 + 髋起伏 + 躯干微倾（循环 24 帧）
+        # Walk：对角摆臂摆腿 + 髋起伏/侧摆 + 躯干扭转 + 肘膝自然屈曲（循环 24 帧）
         walk = bpy.data.actions.new('Walk')
         arm.animation_data.action = walk
         for f in range(n + 1):
             t = 2 * math.pi * f / n
             sx = math.sin(t)
-            pb['LeftArm'].rotation_euler = (0.50 * sx, 0, 0)
-            pb['RightArm'].rotation_euler = (-0.50 * sx, 0, 0)
-            pb['LeftForeArm'].rotation_euler = (0.12 + 0.08 * abs(sx), 0, 0)
-            pb['RightForeArm'].rotation_euler = (0.12 + 0.08 * abs(sx), 0, 0)
-            pb['LeftUpLeg'].rotation_euler = (-0.40 * sx, 0, 0)
-            pb['RightUpLeg'].rotation_euler = (0.40 * sx, 0, 0)
-            pb['LeftLeg'].rotation_euler = (0.15 * max(0, sx), 0, 0)
-            pb['RightLeg'].rotation_euler = (0.15 * max(0, -sx), 0, 0)
-            pb['Hips'].location = (0, 0, 0.03 * math.sin(2 * t))
-            pb['Chest'].rotation_euler = (0.05, 0, 0)
+            pb['LeftArm'].rotation_euler = (0.55 * sx, 0, 0)
+            pb['RightArm'].rotation_euler = (-0.55 * sx, 0, 0)
+            pb['LeftForeArm'].rotation_euler = (0.16 + 0.10 * abs(sx), 0, 0)
+            pb['RightForeArm'].rotation_euler = (0.16 + 0.10 * abs(sx), 0, 0)
+            pb['LeftUpLeg'].rotation_euler = (-0.45 * sx, 0, 0)
+            pb['RightUpLeg'].rotation_euler = (0.45 * sx, 0, 0)
+            pb['LeftLeg'].rotation_euler = (0.18 * max(0, sx), 0, 0)
+            pb['RightLeg'].rotation_euler = (0.18 * max(0, -sx), 0, 0)
+            pb['Hips'].location = (0.02 * math.sin(2 * t), 0, 0.035 * abs(math.sin(2 * t)))
+            pb['Spine'].rotation_euler = (0, 0, 0.04 * sx)
+            pb['Chest'].rotation_euler = (0.06, 0, 0.05 * sx)
+            pb['Head'].rotation_euler = (-0.03 * abs(sx), 0, 0)
             for name in pb:
                 pb[name].keyframe_insert('rotation_euler', frame=f)
             pb['Hips'].keyframe_insert('location', frame=f)
 
-        # Idle：胸髋呼吸起伏 + 手臂微动 + 头轻转（循环 24 帧）
+        # Idle：呼吸起伏 + 重心左右转移 + 头部张望 + 身份仪态臂位（循环 24 帧）
         idle = bpy.data.actions.new('Idle')
         arm.animation_data.action = idle
+        ia, ifa = idle_pose(role)
         for f in range(n + 1):
             t = 2 * math.pi * f / n
-            pb['Chest'].location = (0, 0, 0.012 * math.sin(t))
-            pb['LeftArm'].rotation_euler = (0.05 * math.sin(t), 0, 0)
-            pb['RightArm'].rotation_euler = (0.05 * math.sin(t), 0, 0)
-            pb['Head'].rotation_euler = (0, 0.04 * math.sin(t * 0.5), 0)
+            br = math.sin(t)
+            pb['Chest'].location = (0, 0, 0.018 * br)
+            pb['Hips'].location = (0.012 * math.sin(t * 0.5), 0, 0)
+            pb['Head'].rotation_euler = (0.05 * math.sin(t * 1.1), 0.16 * math.sin(t * 0.5), 0)
+            pb['LeftArm'].rotation_euler = (ia['L'][0] + 0.05 * br, ia['L'][1], ia['L'][2])
+            pb['RightArm'].rotation_euler = (ia['R'][0] - 0.05 * br, ia['R'][1], ia['R'][2])
+            pb['LeftForeArm'].rotation_euler = (ifa['L'], 0, 0)
+            pb['RightForeArm'].rotation_euler = (ifa['R'], 0, 0)
+            pb['LeftUpLeg'].rotation_euler = (0, 0.03, 0)
+            pb['RightUpLeg'].rotation_euler = (0, -0.03, 0)
+            pb['LeftLeg'].rotation_euler = (0.04, 0, 0)
+            pb['RightLeg'].rotation_euler = (0.04, 0, 0)
             for name in pb:
                 pb[name].keyframe_insert('rotation_euler', frame=f)
             pb['Chest'].keyframe_insert('location', frame=f)
+            pb['Hips'].keyframe_insert('location', frame=f)
         bpy.ops.object.mode_set(mode='OBJECT')
 
     add_actions()
