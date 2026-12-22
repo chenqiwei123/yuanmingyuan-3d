@@ -1106,6 +1106,82 @@ function runWall(axis, fixed, range, gates = []) {
     cfg.rMin, cfg.rMax, cfg.sMin, cfg.sMax, 0.2, true);
 });
 
+/* ============================================================================
+ * #259/#260/#261 环境框架补强：内侧过渡林缘 / 河渠溪涧 / 背景岗阜
+ * 原则：不移动既有锚点与建筑尺度；林缘/溪涧/岗阜均避让建筑与水面；
+ * 岗阜为围墙外背景纯视觉件，不进碰撞盒与可站立地面分区，不抬升主地块。
+ * ========================================================================== */
+
+/* ① #259 围墙内侧过渡林缘：距墙 6–16m 环带，四面墙均衡分配，松柏基调 + 阔叶/桃点缀，避让建筑/水面/视廊 */
+(function addInnerRimForest() {
+  const rings = [
+    { axis: 'x', fixed: 97,   a: -112, b: 112 },  // 南墙内侧
+    { axis: 'x', fixed: -97,  a: -112, b: 112 },  // 北墙内侧
+    { axis: 'z', fixed: -120, a: -88,  b: 88 },   // 西墙内侧
+    { axis: 'z', fixed: 120,   a: -88,  b: 88 }    // 东墙内侧
+  ];
+  const perRing = 24; // 四面各补一轮，避免随机分配导致某面墙空荡
+  rings.forEach((rg) => {
+    let placed = 0, guard = 0;
+    while (placed < perRing && guard < 1200) {
+      guard++;
+      const along = rg.a + Math.random() * (rg.b - rg.a);
+      const off = 6 + Math.random() * 10;
+      let x, z;
+      if (rg.axis === 'x') { x = along; z = rg.fixed - Math.sign(rg.fixed) * off; }
+      else { z = along; x = rg.fixed - Math.sign(rg.fixed) * off; }
+      if (nearBuilding(x, z, 0.4) || inWater(x, z)) continue;
+      const rk = Math.random();
+      const kind = rk < 0.4 ? 'pine' : rk < 0.62 ? 'cypress' : rk < 0.84 ? 'locust' : rk < 0.93 ? 'plane' : 'peach';
+      plantTree(kind, x, z, 0.85 + Math.random() * 0.6);
+      placed++;
+    }
+  });
+})();
+
+/* ② #260 河渠溪涧：长春三湾（主湖/西湖湾/东湾）本为被大岛分割的连通水域，主湖椭圆已居中覆盖其间；
+   穿岛补渠会压含经堂/淳化轩殿组，且平地地形下无溪涧落差，故不另造穿岛渠。既有 7 片湖水面成网，
+   溪涧连通待后续地形起伏方案一并处理。 */
+
+/* ③ #261 背景岗阜：围墙外林带后方缓丘土山，纯视觉，不进碰撞/地面分区；丘体加高、外缘坡脚圆盘缓坡过渡 */
+(function addBackgroundHills() {
+  const hills = [
+    { x: -170, z: -120, r: 26, h: 5.2 }, { x: -150, z: 120, r: 22, h: 4.2 },
+    { x: 170,  z: -128, r: 28, h: 5.6 }, { x: 160, z: 120, r: 24, h: 4.4 },
+    { x: 0,    z: -150, r: 30, h: 5.0 }, { x: 0,   z: 148, r: 26, h: 4.0 }
+  ];
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x6b7d52, roughness: 1 });
+  const footMat = new THREE.MeshStandardMaterial({ color: 0x63774a, roughness: 1 });
+  hills.forEach((h) => {
+    const geo = new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const v = 0.06 * Math.sin(pos.getX(i) * 7 + pos.getZ(i) * 5);
+      pos.setY(i, pos.getY(i) + v);
+    }
+    geo.computeVertexNormals();
+    const hill = new THREE.Mesh(geo, hillMat);
+    hill.scale.set(h.r, h.h, h.r * 0.8);
+    hill.position.set(h.x, 0, h.z);
+    hill.receiveShadow = true;
+    scene.add(markStatic(hill));
+    // 坡脚缓坡圆盘：与主丘同色偏深，外缘压平弱化半球切面圆盘边界
+    const foot = new THREE.Mesh(new THREE.CircleGeometry(h.r * 1.35, 28), footMat);
+    foot.rotation.x = -Math.PI / 2;
+    foot.position.set(h.x, 0.02, h.z);
+    foot.scale.set(1, 0.8, 1);
+    scene.add(markStatic(foot));
+    // 丘上错落栽松/柏，避让建筑水面
+    for (let k = 0; k < 6; k++) {
+      const a = Math.random() * Math.PI * 2, rr = h.r * (0.2 + Math.random() * 0.4);
+      const tx = h.x + Math.cos(a) * rr, tz = h.z + Math.sin(a) * rr;
+      if (!nearBuilding(tx, tz, 0) && !inWater(tx, tz)) {
+        plantTree(Math.random() < 0.6 ? 'pine' : 'cypress', tx, tz, 1.0 + Math.random() * 0.6);
+      }
+    }
+  });
+})();
+
 /* ---------- #87b 宫门 / 三园分界 / 码头（依官网《圆明园导览图》定位；纯视觉，不进碰撞） ---------- */
 function addGateLabel(name, x, z, y = 8.8) {
   const lb = makeLabelSprite(name);
