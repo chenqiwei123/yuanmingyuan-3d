@@ -113,7 +113,7 @@ function loadNpcGlbTemplates() {
   if (glbLoading) return glbLoading;
   const loader = new GLTFLoader();
   glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
-    loader.load(`assets/models/poc/npc_${role}.glb?v=255`, (gltf) => {
+    loader.load(`assets/models/poc/npc_${role}.glb?v=256`, (gltf) => {
       _normalizeObj(gltf.scene, 1.7);
       glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
       res();

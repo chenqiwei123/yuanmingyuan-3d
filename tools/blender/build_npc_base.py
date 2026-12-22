@@ -34,13 +34,13 @@ C = {
 # 角色配置：robe 袍身色 / pants 裤腿色 / long 长袍 / hat 冠帽型 / belt 腰带色 /
 # scale 整体缩放 / apron 围裙 / blade 腰刀 / braid 脑后辫
 ROLES = {
-    'official':  dict(robe='robeOfficial', pants='pantsOfficial', long=True,  hat='official', belt='belt', scale=0.95, apron=False, blade=False, braid=True),
-    'attendant': dict(robe='robeAttendant', pants='pantsAttendant', long=True,  hat='cap',     belt='belt', scale=0.95, apron=False, blade=False, braid=True),
-    'lady':      dict(robe='robeLady',     pants='pantsLady',     long=True,  hat='lady',     belt='belt', scale=0.95, apron=False, blade=False, braid=False),
-    'guest':     dict(robe='robeGuest',    pants='pantsGuest',    long=True,  hat='cap',     belt='belt', scale=0.95, apron=False, blade=False, braid=True),
-    'vendor':    dict(robe='robeVendor',   pants='pantsVendor',   long=False, hat='wrap',     belt='sashRed', scale=0.95, apron=True,  blade=False, braid=False),
-    'guard':     dict(robe='robeGuard',    pants='pantsGuard',    long=False, hat='guard',    belt='belt', scale=0.95, apron=False, blade=True,  braid=True),
-    'child':     dict(robe='robeChild',    pants='pantsChild',    long=False, hat='child',    belt='belt', scale=0.72, apron=False, blade=False, braid=False),
+    'official':  dict(robe='robeOfficial', pants='pantsOfficial', long=True,  hat='official', belt='belt', scale=0.95, apron=False, blade=False, braid=True,  haircap=True),
+    'attendant': dict(robe='robeAttendant', pants='pantsAttendant', long=True,  hat='cap',     belt='belt', scale=0.95, apron=False, blade=False, braid=True,  haircap=True),
+    'lady':      dict(robe='robeLady',     pants='pantsLady',     long=True,  hat='lady',     belt='belt', scale=0.95, apron=False, blade=False, braid=False, haircap=False),
+    'guest':     dict(robe='robeGuest',    pants='pantsGuest',    long=True,  hat='cap',     belt='belt', scale=0.95, apron=False, blade=False, braid=True,  haircap=True),
+    'vendor':    dict(robe='robeVendor',   pants='pantsVendor',   long=False, hat='wrap',     belt='sashRed', scale=0.95, apron=True,  blade=False, braid=False, haircap=False),
+    'guard':     dict(robe='robeGuard',     pants='pantsGuard',    long=False, hat='guard',    belt='belt', scale=0.95, apron=False, blade=True,  braid=True,  haircap=True),
+    'child':     dict(robe='robeChild',    pants='pantsChild',    long=False, hat='child',    belt='belt', scale=0.72, apron=False, blade=False, braid=False, haircap=False),
 }
 
 BONES = [
@@ -153,6 +153,43 @@ def build(role):
             j = (i+1) % seg; faces.append((bot, r1+j, r1+i))
         return _mesh(name, verts, faces, mat, bone)
 
+    def dome_z(name, loc, r, mat, bone, theta_max=0.32*math.pi, seg=14, rings=6):
+        # 上半球头顶盖（phi 0→theta_max），只覆头顶、不压眉，对应基线裁剪球面
+        verts = [(loc[0], loc[1], loc[2]+r)]
+        for ri in range(1, rings):
+            phi = theta_max*ri/rings
+            for i in range(seg):
+                a = 2*math.pi*i/seg
+                verts.append((loc[0]+r*math.sin(phi)*math.cos(a),
+                              loc[1]+r*math.sin(phi)*math.sin(a),
+                              loc[2]+r*math.cos(phi)))
+        faces = []
+        for i in range(seg):
+            j = (i+1) % seg; faces.append((0, 1+i, 1+j))
+        for ri in range(rings-2):
+            r0 = 1+ri*seg; r1 = r0+seg
+            for i in range(seg):
+                j = (i+1) % seg; faces.append((r0+i, r1+i, r1+j, r0+j))
+        return _mesh(name, verts, faces, mat, bone)
+
+    def haircap_z(name, loc, r, mat, bone, phi_start=math.pi/2+0.78, phi_len=2*math.pi-1.56, theta_max=0.54*math.pi, seg=18, rings=10):
+        # 后/顶裁剪球头发盖：正面留额缺口，对齐基线 hairCap，避免后脑露头皮
+        verts = []
+        for ri in range(rings+1):
+            th = theta_max*ri/rings
+            for i in range(seg):
+                ph = phi_start+phi_len*i/seg
+                verts.append((loc[0]+r*math.sin(th)*math.cos(ph),
+                              loc[1]+r*math.sin(th)*math.sin(ph),
+                              loc[2]+r*math.cos(th)))
+        faces = []
+        for ri in range(rings):
+            for i in range(seg):
+                j = (i+1) % seg
+                a = ri*seg+i; b = ri*seg+j; c = (ri+1)*seg+j; d = (ri+1)*seg+i
+                faces.append((a, b, c, d))
+        return _mesh(name, verts, faces, mat, bone)
+
     def box(name, loc, sx, sy, sz, mat, bone, rot_z=0.0):
         ca, sa = math.cos(rot_z), math.sin(rot_z)
         v = []
@@ -195,8 +232,8 @@ def build(role):
     # —— 上身 / 腰带 / 交领 / 中襟（→Chest） ——
     parts.append(cone_z('Torso', 1.23, 0.46, 0.215, 0.24, 12, robe, 'Chest'))
     parts.append(cone_z('Belt', 1.00, 0.09, 0.246, 0.246, 12, M[cfg['belt']], 'Chest'))
-    parts.append(box('CollarL', (-0.075, 0.222, 1.31), 0.055, 0.03, 0.42, M['collar'], 'Chest', rot_z=0.52))
-    parts.append(box('CollarR', (0.075, 0.222, 1.31), 0.055, 0.03, 0.42, M['collar'], 'Chest', rot_z=-0.52))
+    parts.append(box('CollarL', (-0.058, 0.195, 1.345), 0.05, 0.028, 0.24, M['collar'], 'Chest', rot_z=0.52))
+    parts.append(box('CollarR', (0.058, 0.195, 1.345), 0.05, 0.028, 0.24, M['collar'], 'Chest', rot_z=-0.52))
     parts.append(box('Placket', (0, 0.232, 1.20), 0.045, 0.03, 0.40, robe, 'Chest'))
 
     # —— 袖 / 袖缘 / 手（→ForeArm / Hand） ——
@@ -227,7 +264,7 @@ def build(role):
             parts.append(ellipsoid('Flower'+str(s), (s*0.155, 0, 1.795), 0.055, 0.055, 0.055, M['blossom'], 'Head', 8, 6))
             parts.append(ellipsoid('Earring'+str(s), (s*0.135, 0.02, HZ-0.075), 0.011, 0.011, 0.011, M['gold'], 'Head', 6, 5))
     elif hat == 'child':
-        parts.append(ellipsoid('Crown', (0, 0, HZ+0.02), 0.15, 0.15, 0.075, M['hair'], 'Head', 14, 10))
+        parts.append(dome_z('Crown', (0, 0, HZ+0.02), 0.15, M['hair'], 'Head'))
         for s in (-1, 1):
             parts.append(ellipsoid('Bun'+str(s), (s*0.118, 0, HZ+0.152), 0.046, 0.042, 0.046, M['hair'], 'Head', 10, 8))
             parts.append(torus_z('Tie'+str(s), (s*0.118, 0, HZ+0.152), 0.034, 0.009, M['sashRed'], 'Head'))
@@ -239,6 +276,10 @@ def build(role):
         parts.append(ellipsoid('Wrap', (0, 0, 1.67), 0.155, 0.155, 0.126, M['clothWhite'], 'Head', 14, 10))
         parts.append(box('WrapBand', (0, 0.126, 1.662), 0.205, 0.022, 0.03, M['clothWhite'], 'Head'))
         parts.append(box('WrapKnot', (0, -0.15, 1.64), 0.085, 0.05, 0.11, M['clothWhite'], 'Head'))
+
+    # —— 成人后/顶头发盖（→Head） ——
+    if cfg['haircap']:
+        parts.append(haircap_z('HairCap', (0, 0, HZ), 0.156, M['hair'], 'Head'))
 
     # —— 脑后辫（→Head） ——
     if cfg['braid']:
