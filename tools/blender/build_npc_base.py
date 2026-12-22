@@ -69,6 +69,8 @@ BONES = [
 def build(role):
     cfg = ROLES[role]
     bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
+    for a in list(bpy.data.actions):
+        bpy.data.actions.remove(a)
 
     # ---------- 骨架 ----------
     arm_data = bpy.data.armatures.new("Armature")
@@ -267,6 +269,52 @@ def build(role):
     # —— 整体缩放 ——
     sc = cfg['scale']
     arm.scale = (sc, sc, sc)
+
+    # ---------- 动画 clip：Idle（呼吸/微动）+ Walk（摆臂摆腿起伏） ----------
+    def add_actions():
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode='POSE')
+        pb = {b.name: b for b in arm.pose.bones}
+        for bn in pb:
+            pb[bn].rotation_mode = 'XYZ'
+        arm.animation_data_create()
+        n = 24
+
+        # Walk：对角摆臂摆腿 + 髋起伏 + 躯干微倾（循环 24 帧）
+        walk = bpy.data.actions.new('Walk')
+        arm.animation_data.action = walk
+        for f in range(n + 1):
+            t = 2 * math.pi * f / n
+            sx = math.sin(t)
+            pb['LeftArm'].rotation_euler = (0.50 * sx, 0, 0)
+            pb['RightArm'].rotation_euler = (-0.50 * sx, 0, 0)
+            pb['LeftForeArm'].rotation_euler = (0.12 + 0.08 * abs(sx), 0, 0)
+            pb['RightForeArm'].rotation_euler = (0.12 + 0.08 * abs(sx), 0, 0)
+            pb['LeftUpLeg'].rotation_euler = (-0.40 * sx, 0, 0)
+            pb['RightUpLeg'].rotation_euler = (0.40 * sx, 0, 0)
+            pb['LeftLeg'].rotation_euler = (0.15 * max(0, sx), 0, 0)
+            pb['RightLeg'].rotation_euler = (0.15 * max(0, -sx), 0, 0)
+            pb['Hips'].location = (0, 0, 0.03 * math.sin(2 * t))
+            pb['Chest'].rotation_euler = (0.05, 0, 0)
+            for name in pb:
+                pb[name].keyframe_insert('rotation_euler', frame=f)
+            pb['Hips'].keyframe_insert('location', frame=f)
+
+        # Idle：胸髋呼吸起伏 + 手臂微动 + 头轻转（循环 24 帧）
+        idle = bpy.data.actions.new('Idle')
+        arm.animation_data.action = idle
+        for f in range(n + 1):
+            t = 2 * math.pi * f / n
+            pb['Chest'].location = (0, 0, 0.012 * math.sin(t))
+            pb['LeftArm'].rotation_euler = (0.05 * math.sin(t), 0, 0)
+            pb['RightArm'].rotation_euler = (0.05 * math.sin(t), 0, 0)
+            pb['Head'].rotation_euler = (0, 0.04 * math.sin(t * 0.5), 0)
+            for name in pb:
+                pb[name].keyframe_insert('rotation_euler', frame=f)
+            pb['Chest'].keyframe_insert('location', frame=f)
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    add_actions()
 
     # ---------- 自检 + 导出 ----------
     report = {"role": role, "parts": [], "bones": [b.name for b in arm.data.bones],
