@@ -1939,7 +1939,7 @@ function applyPose(g, pose, st, dt) {
 // #232 主角换绑定完善角色（StylizedChar）：自带 clip 归一化名 iddle/walk_cycle/run_cycle/
 // jump/punch_l/punch_r/kick_l/kick_r/wave/falling/grag_on_ground/chating_01；骨骼由 mixer 驱动。
 const AVATAR_CLIP = {
-  stand: 'iddle', walk: 'walk_cycle', run: 'run_cycle', jump: 'jump',
+  stand: 'iddle', walk: 'walk_cycle', run: 'run_cycle', jump: 'jump', fall: 'falling',
   attack: 'punch_l', crouch: 'iddle', crawl: 'grag_on_ground', prone: 'grag_on_ground',
   wave: 'wave', greet: 'chating_01'
 };
@@ -1976,7 +1976,7 @@ function applyCrouchBones(st, dt) {
     }
   }
   if (st.pose !== 'crouch') return; // 非蹲姿交回 mixer，不干预腿骨
-  const k = 1 - Math.exp(-18 * dt);
+  const k = 1 - Math.exp(-24 * dt);
   for (const [name, cfg] of Object.entries(CROUCH_POSE)) {
     const node = b[name];
     if (!node) continue;
@@ -2079,7 +2079,7 @@ function updateWalk(dt) {
   // —— 姿态判定 ——
   const crouch = keys['c'] && st.grounded && !st.prone && !st.crawl;
   if (st.prone) st.pose = 'prone';
-  else if (!st.grounded) st.pose = 'jump';
+  else if (!st.grounded) st.pose = st.vy > 0 ? 'jump' : 'fall';
   else if (st.attackT > 0) st.pose = 'attack';
   else if (st.crawl) st.pose = 'crawl';
   else if (crouch) st.pose = 'crouch';
