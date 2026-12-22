@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { M, box, buildBuilding, createHall, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=44';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue, waitNpcGlbReady } from './npc.js?v=21';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue, waitNpcGlbReady } from './npc.js?v=22';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=10';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=17';
@@ -1778,15 +1778,18 @@ function updateNpcs(dt) {
 
     animatePerson(n.g, n.pose, n.t);
 
-    // 玩家靠近：头部转向玩家（覆盖动画内置的头部摆动）
+    // 玩家靠近：头部转向玩家（覆盖动画内置的头部摆动）；程序化走 parts.head，GLB 走缓存 headBone
     if (n.lookAtPlayer) {
       const parts = n.g.userData.parts;
-      if (parts && parts.head) {
+      const head = (parts && parts.head) || n.g.userData.headBone;
+      if (head) {
         const worldYaw = Math.atan2(px - p.x, pz - p.z);
         let local = worldYaw - n.g.rotation.y;
         while (local > Math.PI) local -= Math.PI * 2;
         while (local < -Math.PI) local += Math.PI * 2;
-        parts.head.rotation.y = damp(parts.head.rotation.y, local, 12, dt);
+        // 限制转颈幅度，避免整身已面向玩家后头部过度偏转
+        local = THREE.MathUtils.clamp(local, -0.55, 0.55);
+        head.rotation.y = damp(head.rotation.y, local, 12, dt);
       }
     }
 

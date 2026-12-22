@@ -133,7 +133,13 @@ function makeGlbPerson(role) {
   if (!tpl) return null; // 模板加载中：回退程序化占位
   const root = skClone(tpl.scene);
   root.rotation.y = Math.PI; // GLB 导出正面朝 -Z，翻 180° 对齐程序化 +Z 朝向
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  let headBone = null;
+  const eyeMeshes = [];
+  const eyeRe = /^(EyeW|Iris|Pupil|Hi)-?[01]$/;
+  root.traverse((o) => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (eyeRe.test(o.name)) eyeMeshes.push(o); }
+    if (o.name === 'Head') headBone = o;
+  });
   const mixer = new THREE.AnimationMixer(root);
   const clips = {};
   tpl.clips.forEach((c) => { clips[(c.name || '').toLowerCase()] = c; });
@@ -149,6 +155,8 @@ function makeGlbPerson(role) {
   g.userData.mixer = mixer;
   g.userData.clips = clips;
   g.userData.parts = null;
+  g.userData.headBone = headBone;
+  g.userData.eyeMeshes = eyeMeshes;
   g.userData.isPerson = true;
   return g;
 }
@@ -156,6 +164,7 @@ function makeGlbPerson(role) {
 function animateGlb(g, pose, dt) {
   const mixer = g.userData.mixer, clips = g.userData.clips;
   if (!mixer || !clips) return;
+  const dtc = typeof dt === 'number' && dt > 0 ? dt : 0.016;
   const want = (pose === 'walk' || pose === 'run') ? 'walk' : 'idle';
   const clip = clips[want] || clips.idle || clips.walk;
   if (!clip) return;
@@ -167,7 +176,21 @@ function animateGlb(g, pose, dt) {
     g.userData._glbAction = next;
     g.userData._glbClip = want;
   }
-  mixer.update(typeof dt === 'number' && dt > 0 ? dt : 0.016);
+  mixer.update(dtc);
+  // 眨眼：对齐程序化基线，约 4.4s 一次、闭合 0.16s；只压眼球部件，眉/眼线不动
+  g.userData._glbTime = (g.userData._glbTime || 0) + dtc;
+  const eyes = g.userData.eyeMeshes;
+  if (eyes && eyes.length) {
+    if (typeof g.userData._blinkOff !== 'number') g.userData._blinkOff = Math.random() * 4.4;
+    const cycle = 4.4;
+    const bt = (g.userData._glbTime + g.userData._blinkOff) % cycle;
+    let blink = 1;
+    if (bt > cycle - 0.16) {
+      const kk = Math.min(1, Math.max(0, (bt - (cycle - 0.16)) / 0.16));
+      blink = 1 - Math.sin(kk * Math.PI) * 0.94;
+    }
+    eyes.forEach((e) => { e.scale.y = blink; });
+  }
 }
 
 
