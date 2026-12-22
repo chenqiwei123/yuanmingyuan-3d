@@ -1807,9 +1807,11 @@ gltfLoader.load('assets/models/poc/StylizedChar.glb?v=233', (gltf) => {
       o.castShadow = true; o.receiveShadow = true;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       // #233-1 现代卡通配色 → 国风古装（仅改材质颜色，蒙皮/几何/动画不动）：朱红上衣 / 墨青下裳 / 皂黑靴 / 乌黑发
+      // #235 五官提亮：肤色提亮健康、唇自然淡红、牙齿亮白；眉眼/瞳孔/舌不改
       const GF = {
         shirt_01: 0x9c3226, shorts_01: 0x1f2f38, boots_01: 0x33271f,
         brown_hair_01: 0x241a12, darkbrown_hair_01: 0x1a120c,
+        skin: 0xffd2a8, lips: 0xc9725f, teeth: 0xf4f4f0,
       };
       mats.forEach((m) => {
         if (m && 'envMapIntensity' in m) m.envMapIntensity = 1.6;
@@ -1817,12 +1819,16 @@ gltfLoader.load('assets/models/poc/StylizedChar.glb?v=233', (gltf) => {
       });
     }
   });
+  // #235 缓存带 morph 表情的面部网格（Face mesh 5 个 morph 目标）
+  const faceMeshes = [];
+  root.traverse((o) => { if (o.isMesh && o.morphTargetInfluences && o.morphTargetInfluences.length === 5) faceMeshes.push(o); });
   playerBody.add(root);
   const mixer = new THREE.AnimationMixer(root);
   const clips = {};
   gltf.animations.forEach((a) => { clips[(a.name || '').split('|').pop().toLowerCase()] = a; });
   playerAvatar.root = root; playerAvatar.body = playerBody;
   playerAvatar.mixer = mixer; playerAvatar.clips = clips; playerAvatar.ready = true;
+  playerAvatar.faceMeshes = faceMeshes;
   // #233-3 蹲姿屈腿：缓存新模型髋/膝/踝骨节点（加载后节点名点号被去除：UpperLegL/LowerLegL/FootL 左右）
   const B = {};
   ['UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR'].forEach((n) => { B[n] = root.getObjectByName(n); });
@@ -1985,6 +1991,24 @@ function applyCrouchBones(st, dt) {
   }
 }
 
+// #235 面部 morph 表情：模型自带 5 个形态（0 中性露齿 / 1 生气 / 2 困倦 / 3 惊讶 / 4 紧张），无上扬微笑 morph。
+// 常态友善姿态挂 0 号轻露齿表情，攻击/坠落/趴爬等激烈窘迫姿态归 0；权重逐帧阻尼平滑过渡，避免表情瞬切。
+const FACE_SMILE_INDEX = 0;
+const FACE_FRIENDLY = new Set(['stand', 'walk', 'run', 'crouch', 'wave', 'greet']);
+function applyFaceMorph(st, dt) {
+  const av = playerAvatar;
+  if (!av.faceMeshes || !av.faceMeshes.length) return;
+  const target = FACE_FRIENDLY.has(st.pose) ? 0.55 : 0;
+  const k = 1 - Math.exp(-10 * dt);
+  av.faceMeshes.forEach((mesh) => {
+    mesh.morphTargetInfluences.forEach((_, i) => {
+      const cur = mesh.morphTargetInfluences[i];
+      const t = i === FACE_SMILE_INDEX ? target : 0;
+      mesh.morphTargetInfluences[i] = cur + (t - cur) * k;
+    });
+  });
+}
+
 // #188 带骨角色由骨骼驱动四肢与步态；body 包层只保留待机呼吸微起伏，平滑回正，避免与骨骼叠加穿模。
 function animatePlayerAvatar(body, st, dt) {
   const t = st.t || 0;
@@ -2100,6 +2124,7 @@ function updateWalk(dt) {
   animatePerson(player, st.pose, st.t, dt);
   animatePlayerAvatar(playerBody, st, dt);
   applyAvatarAnim(st);
+  applyFaceMorph(st, dt);
   applyCrouchBones(st, dt);
   // 草丛穿越：玩家经过时附近草簇沿行进方向/向两侧倒伏拨开，离开后回弹
   if (grassField && grassField.updateGrass) grassField.updateGrass(player.position.x, player.position.z, dt);
@@ -2304,7 +2329,7 @@ window.__DEBUG = {
   postFX, weather, skyExtras, wildlife, grassWindMat, waterMats,
   quality,
   labelMeta, labels,
-  player, playerState, animatePerson, applyAvatarAnim, applyCrouchBones, npcs, touch, colliders, gp, grassField, waterBodies,
+  player, playerState, animatePerson, applyAvatarAnim, applyFaceMorph, applyCrouchBones, npcs, touch, colliders, gp, grassField, waterBodies,
   keys, groundZones, cameraBlockers, groundHeightAt, blocked, inWater, nearBuilding, camHitDistance,
   unstickNpc, pickNpcTarget, updateNpcs, buildNpcRoute,
   getYaw: () => yaw, setYaw: (v) => { yaw = v; },
