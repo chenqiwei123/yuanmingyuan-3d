@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=43'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'; // #119b NPC 远距 LOD 代理合并
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; // #255 灰度 GLB NPC 模板加载
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js'; // #255 多副本克隆（保留骨架蒙皮）
 
 const ROBE = {
   official: M.robeOfficial,
@@ -81,6 +83,89 @@ const PANTS = {
   guard: new THREE.MeshStandardMaterial({ color: 0x242e3c, roughness: 0.88 }),
   child: new THREE.MeshStandardMaterial({ color: 0x8a3a2e, roughness: 0.9 })
 };
+
+/* ============================================================================
+ * #255 NPC GLB 并行灰度层（?npcglb=1 启用，默认关闭、程序化路径完全不变）
+ *  - 模板：七类 Blender 导出 GLB（assets/models/poc/npc_<role>.glb），模块级预加载缓存；
+ *  - 副本：SkeletonUtils.clone 保留骨架蒙皮，每副本独立 AnimationMixer；
+ *  - 动画：pose→clip 映射（walk/run→Walk，其余→Idle），mixer 自管 update，不依赖 garden 全局列表；
+ *  - 远距仍复用 buildNpcProxy 顶点色代理；child 0.72、其余 0.95 缩放对齐程序化基线。
+ *  - 模板未就绪期间 makeGlbPerson 返回 null，回退程序化占位。
+ * ========================================================================== */
+const GLB_MODE = /^(1|true|on)$/i.test(new URLSearchParams(location.search).get('npcglb') || '0');
+const GLB_ROLES = ['official', 'attendant', 'lady', 'guest', 'vendor', 'guard', 'child'];
+const glbCache = {};
+let glbLoading = null;
+
+function _normalizeObj(r, h = 1.7) {
+  r.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(r);
+  const size = box.getSize(new THREE.Vector3());
+  const s = h / size.y;
+  r.scale.setScalar(s);
+  r.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(r);
+  const c = b2.getCenter(new THREE.Vector3());
+  r.position.x -= c.x; r.position.z -= c.z; r.position.y -= b2.min.y;
+}
+
+function loadNpcGlbTemplates() {
+  if (glbLoading) return glbLoading;
+  const loader = new GLTFLoader();
+  glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
+    loader.load(`assets/models/poc/npc_${role}.glb?v=255`, (gltf) => {
+      _normalizeObj(gltf.scene, 1.7);
+      glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
+      res();
+    }, undefined, () => res()); // 单类失败不阻塞其余，回退程序化
+  })));
+  return glbLoading;
+}
+if (GLB_MODE) loadNpcGlbTemplates();
+
+/* 供页面在创建 NPC 前等待模板就绪（非 GLB 模式立即 resolve） */
+export function waitNpcGlbReady() {
+  return GLB_MODE ? (glbLoading || Promise.resolve()) : Promise.resolve();
+}
+
+function makeGlbPerson(role) {
+  const tpl = glbCache[role];
+  if (!tpl) return null; // 模板加载中：回退程序化占位
+  const root = skClone(tpl.scene);
+  root.rotation.y = Math.PI; // GLB 导出正面朝 -Z，翻 180° 对齐程序化 +Z 朝向
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const mixer = new THREE.AnimationMixer(root);
+  const clips = {};
+  tpl.clips.forEach((c) => { clips[(c.name || '').toLowerCase()] = c; });
+  const g = new THREE.Group();
+  const lod = new THREE.LOD();
+  lod.addLevel(root, 0);
+  const proxy = buildNpcProxy(role);
+  lod.addLevel(proxy, NPC_LOD_DIST);
+  g.add(lod);
+  g.scale.setScalar(role === 'child' ? 0.72 : 0.95);
+  g.userData.isGlb = true;
+  g.userData.role = role;
+  g.userData.mixer = mixer;
+  g.userData.clips = clips;
+  g.userData.parts = null;
+  g.userData.isPerson = true;
+  return g;
+}
+
+function animateGlb(g, pose, dt) {
+  const mixer = g.userData.mixer, clips = g.userData.clips;
+  if (!mixer || !clips) return;
+  const want = (pose === 'walk' || pose === 'run') ? 'walk' : 'idle';
+  const clip = clips[want] || clips.idle || clips.walk;
+  if (g.userData._glbClip !== want && clip) {
+    if (mixer.stopAllActions) mixer.stopAllActions(); else mixer.stopAllAction();
+    mixer.clipAction(clip).play();
+    g.userData._glbClip = want;
+  }
+  mixer.update(typeof dt === 'number' && dt > 0 ? dt : 0.016);
+}
+
 
 /* ============================================================================
  * #119b NPC 远距 LOD 代理（对齐和平精英 crowd LOD：近距精模 / 远距单 mesh 顶点色）
@@ -228,6 +313,7 @@ function mergeRigidChildren(pivot) {
 export function makePerson(role = 'guest') {
   const g = new THREE.Group();
   if (role === 'nezha') return buildNezha(g);
+  if (GLB_MODE) { const glb = makeGlbPerson(role); if (glb) return glb; }
 
   const robe = robeMat(role);
   const pants = PANTS[role] || PANTS.guest;
@@ -720,6 +806,7 @@ export function buildLoopRoute(center, radius, count, isFree, opts = {}) {
 }
 
 export function animatePerson(g, pose, t, dt) {
+  if (g.userData && g.userData.isGlb) { animateGlb(g, pose, dt); return; }
   const p = g.userData && g.userData.parts;
   if (!p) return;
   const { body, head, armL, armR, legL, legR, hem, kneeL, kneeR, footL, footR, eyeL, eyeR } = p;
