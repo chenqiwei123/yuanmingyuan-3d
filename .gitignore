@@ -28,6 +28,13 @@ assets/models/poc/*
 !assets/models/poc/mallard_opt.glb
 !assets/models/poc/nazha_rigged_draco.glb
 !assets/models/poc/StylizedChar.glb
+!assets/models/poc/npc_official.glb
+!assets/models/poc/npc_attendant.glb
+!assets/models/poc/npc_lady.glb
+!assets/models/poc/npc_guest.glb
+!assets/models/poc/npc_vendor.glb
+!assets/models/poc/npc_guard.glb
+!assets/models/poc/npc_child.glb
 
 # 未被源码引用的 vendor 几何残留，禁入库
 js/vendor/three/examples/jsm/geometries/
