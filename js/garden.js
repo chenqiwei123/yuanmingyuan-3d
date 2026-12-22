@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { M, box, buildBuilding, createHall, makeTree, makeRock, classifyScene, makeWall, makeCornerTower, makeGate, makePaifang, makeDock, makeBoat, makeBridge } from './buildings.js?v=44';
-import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=17';
+import { makePerson, animatePerson, moveNpc, rescueNpc, buildLoopRoute, startRescue, stepRescue } from './npc.js?v=18';
 import { makeGrassTexture, createGrassField, createAquaticPlants, makeWaterTexture, makeSkyDome, createShoreline, inShore, createPavingNetwork, inPaving, createRouteRibbon, createDayNight } from './nature.js?v=10';
 import { createTouchControls } from './mobile.js?v=1';
 import { createGameplay } from './gameplay.js?v=17';
@@ -1552,6 +1552,12 @@ function updateNpcs(dt) {
   const rainAmt = (weather && typeof weather.rainLevel === 'number') ? weather.rainLevel : 0; // #109
   for (const n of npcs) {
     n.t += dt;
+    // 探针锁定：测试取景用，不移动、不被行为覆写，固定 stand 姿态（业务运行不置位）
+    if (n.g.userData._probeLock) {
+      n.pose = 'stand';
+      animatePerson(n.g, 'stand', n.t, dt);
+      continue;
+    }
     const p = n.g.position;
     const dPlayer = Math.hypot(px - p.x, pz - p.z);
     const isB = (x, z) => blocked(x, z) || inWater(x, z);

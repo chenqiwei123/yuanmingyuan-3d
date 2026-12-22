@@ -310,24 +310,27 @@ export function makePerson(role = 'guest') {
   head.add(skull);
 
   // 五官（朝前 +Z）：写实杏仁眼——窄眼白 + 大深棕虹膜（中远景以深色为主，避免熊猫眼）+ 瞳孔 + 眼神光 + 上眼睑线
+  const eyeL = new THREE.Group(), eyeR = new THREE.Group();
+  head.add(eyeL); head.add(eyeR);
   [-1, 1].forEach((s) => {
     const ex = s * 0.052;
+    const eyeG = s < 0 ? eyeL : eyeR;
     const w = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 16, 12), EYE_W);
     w.scale.set(1.22, 0.58, 0.42);
     w.position.set(ex, 0.03, 0.134);
-    head.add(w);
+    eyeG.add(w);
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0162, 14, 10), IRIS);
     iris.scale.set(1, 1, 0.55);
     iris.position.set(ex, 0.029, 0.1415);
-    head.add(iris);
+    eyeG.add(iris);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 10, 8), EYE_B);
     pupil.scale.set(1, 1, 0.5);
     pupil.position.set(ex, 0.029, 0.1485);
-    head.add(pupil);
+    eyeG.add(pupil);
     const hi = new THREE.Mesh(new THREE.SphereGeometry(0.0036, 6, 4), EYE_HI);
     hi.position.set(ex - s * 0.004, 0.034, 0.154);
-    head.add(hi);
-    // 上眼睑/眼线：压住虹膜上缘，形成杏仁眼轮廓
+    eyeG.add(hi);
+    // 上眼睑/眼线：压住虹膜上缘，形成杏仁眼轮廓（留在 head，不随眨眼组缩放）
     const lid = box(0.054, 0.007, 0.009, EYELID, ex, 0.044, 0.146, head);
     lid.rotation.z = -s * 0.05;
     const brow = box(0.052, isLady ? 0.007 : 0.0085, 0.01, BROW, ex, 0.075, 0.126, head);
@@ -456,7 +459,7 @@ export function makePerson(role = 'guest') {
   g.scale.setScalar(isChild ? 0.72 : 0.95);
   g.userData.isPerson = true;
   g.userData.role = role;
-  g.userData.parts = { body, head, armL, armR, legL, legR, hem };
+  g.userData.parts = { body, head, armL, armR, legL, legR, hem, eyeL, eyeR };
   // #119b 远距 LOD：body 精模作为第 0 级（0m），58m 外切到单 mesh 顶点色代理（1 call）。
   // animatePerson 经 g.userData.parts 引用 body，层级调整不影响部件动画。
   const lod = new THREE.LOD();
@@ -721,6 +724,7 @@ export function animatePerson(g, pose, t, dt) {
   if (!p) return;
   const { body, head, armL, armR, legL, legR, hem, kneeL, kneeR, footL, footR, eyeL, eyeR } = p;
   const dtc = (typeof dt === 'number' && dt > 0) ? dt : 0.016;
+  const role = g.userData.role || 'guest';
 
   body.rotation.set(0, 0, 0);
   body.position.set(0, 0, 0);
@@ -740,8 +744,14 @@ export function animatePerson(g, pose, t, dt) {
 
   if (pose === 'walk' || pose === 'run') {
     const run = pose === 'run';
-    const freq = run ? 10.5 : 6.2;
-    const amp = run ? 0.85 : 0.5;
+    let freq = run ? 10.5 : 6.2;
+    let amp = run ? 0.85 : 0.5;
+    if (!run) {
+      // 身份步态：孩童轻快小步高频、官员从容慢稳、女眷小步含蓄
+      if (role === 'child') { freq = 8.0; amp = 0.46; }
+      else if (role === 'official') { freq = 5.2; amp = 0.5; }
+      else if (role === 'lady') { freq = 5.4; amp = 0.38; }
+    }
     const ph = t * freq;
     const sw = Math.sin(ph);
     armL.rotation.x = sw * amp;
@@ -838,6 +848,28 @@ export function animatePerson(g, pose, t, dt) {
     head.rotation.x = Math.sin(t * 1.1) * 0.05;
     armL.rotation.x = breathe * 0.06;
     armR.rotation.x = -breathe * 0.06;
+    // 身份贴合的侍立仪态（依据清代冠服/礼仪形制）：
+    if (role === 'official') {
+      // 官员：双手交叠腹前，躯干微挺，仪态从容端正
+      body.rotation.x = -0.03;
+      armL.rotation.x = -0.3; armR.rotation.x = -0.3;
+      armL.rotation.z = 0.34; armR.rotation.z = -0.34;
+      head.rotation.x = 0;
+    } else if (role === 'lady') {
+      // 女眷：拢袖身前、头微低含蓄，目光平视略垂
+      body.rotation.x = 0.02;
+      armL.rotation.x = -0.32; armR.rotation.x = -0.32;
+      armL.rotation.z = 0.3; armR.rotation.z = -0.3;
+      head.rotation.x = 0.07;
+    } else if (role === 'vendor') {
+      // 商贩：一手叉腰、一手前摊招揽，身体略松
+      armL.rotation.z = 0.4; armL.rotation.x = -0.1;
+      armR.rotation.x = -0.5; armR.rotation.z = -0.16;
+    } else if (role === 'child') {
+      // 孩童：双臂微张、轻快站立，身体随呼吸轻晃
+      armL.rotation.z = 0.36; armR.rotation.z = -0.36;
+      body.rotation.z = Math.sin(t * 1.6) * 0.03;
+    }
   }
 
   /* ======================================================================
