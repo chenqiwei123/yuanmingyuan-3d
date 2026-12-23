@@ -49,7 +49,7 @@ const skyDome = new THREE.Mesh(
 skyDome.frustumCulled = false;
 scene.add(skyDome);
 
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.05, 1200);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.2, 1200); // #264 near 0.05→0.2：拉近深度缓冲精度分布，缓解俯瞰远距共面片 z-fighting（近景最近距离 6m，不受裁剪影响）
 camera.position.set(0, 64, 92);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); // #119b 双显卡机型优先独显
@@ -1168,7 +1168,7 @@ function runWall(axis, fixed, range, gates = []) {
     // 坡脚缓坡圆盘：与主丘同色偏深，外缘压平弱化半球切面圆盘边界
     const foot = new THREE.Mesh(new THREE.CircleGeometry(h.r * 1.35, 28), footMat);
     foot.rotation.x = -Math.PI / 2;
-    foot.position.set(h.x, 0.02, h.z);
+    foot.position.set(h.x, 0.04, h.z); // #264 0.02→0.04：与主地面错开，避免共面 z-fighting
     foot.scale.set(1, 0.8, 1);
     scene.add(markStatic(foot));
     // 丘上错落栽松/柏，避让建筑水面
