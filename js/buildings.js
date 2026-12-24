@@ -2088,7 +2088,19 @@ export function makeTree(kind = 'pine', s = 1) {
   // #124 历史格局树种：柳/松为绝对基调，柏/槐/桃为伴生，庭院玉兰/海棠/丁香/梧桐/石榴
   const tallTrunk = kind === 'willow' || kind === 'locust' || kind === 'phoenix';
   const trunkH = tallTrunk ? 1.9 : 1.45;
-  cyl(0.15, 0.27, trunkH, M.trunk, 0, trunkH / 2, 0, g, 8);
+  cyl(0.15, 0.27, trunkH, M.trunk, 0, trunkH / 2, 0, g, 10);
+  // 根盘：主干基部 4 根短粗楔锥外倾贴地，补强树干体积感与扎根感（干材同 M.trunk 合批，不增桶）
+  let _hs = 0; for (const _ch of kind) _hs = (_hs * 31 + _ch.charCodeAt(0)) | 0;
+  const rootRng = mulberry32(_hs >>> 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rootRng() * 0.5;
+    const tilt = 0.62;
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(tilt), Math.sin(tilt), Math.sin(a) * Math.cos(tilt));
+    const root = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.11, 0.62, 6), M.trunk);
+    root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    root.position.set(dir.x * 0.26, 0.26, dir.z * 0.26);
+    g.add(root);
+  }
 
   const finish = (geos, mat) => {
     let merged = null;
@@ -2102,14 +2114,14 @@ export function makeTree(kind = 'pine', s = 1) {
     }
   };
   const addBall = (geos, r, x, y, z, sy, seed, jit = 0.13) => {
-    const geo = new THREE.SphereGeometry(r, 10, 8);
+    const geo = new THREE.SphereGeometry(r, 13, 9);
     jitterGeo(geo, jit, seed);
     geo.scale(1, sy, 1);
     geo.translate(x, y, z);
     geos.push(geo);
   };
   const addCone = (geos, r, h, x, y, z, seed, opts = {}) => {
-    const geo = new THREE.ConeGeometry(r, h, opts.seg || 9, 1);
+    const geo = new THREE.ConeGeometry(r, h, opts.seg || 11, 1);
     jitterGeo(geo, opts.jit ?? 0.09, seed);
     if (opts.sx || opts.sz) geo.scale(opts.sx || 1, 1, opts.sz || 1);
     if (opts.ry) geo.rotateY(opts.ry);
@@ -2133,10 +2145,11 @@ export function makeTree(kind = 'pine', s = 1) {
     addBall(dome, 1.02, 0.12, 3.5, -0.12, 0.82, 34, 0.12);
     addBall(dome, 0.95, 0.3, 2.62, -0.85, 0.78, 35, 0.12);
     addBall(dome, 0.9, -0.35, 2.66, 0.82, 0.78, 36, 0.12);
+    addBall(dome, 0.85, -0.1, 3.18, 0.6, 0.8, 37, 0.12);
     finish(dome, M.willow);
     const strands = [];
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2 + (i % 2) * 0.1;
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2 + (i % 2) * 0.1;
       const rr = 1.28 + (i % 4) * 0.15;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       const len = 1.0 + ((i * 53) % 10) / 10 * 0.62;
@@ -2166,7 +2179,7 @@ export function makeTree(kind = 'pine', s = 1) {
         addCone(geos, rr * 0.3, hh * 0.45, ox + Math.cos(ca) * rr * 0.8, L.y + hh * 0.1, oz + Math.sin(ca) * rr * 0.8, 70 + li, { ry: rng() * Math.PI, jit: 0.08, seg: 7 });
       }
       // 外缘松针束：短细锥贴柱，随层错位探出
-      const spikeN = li < 3 ? 3 : 2;
+      const spikeN = li < 3 ? 4 : 3;
       for (let p = 0; p < spikeN; p++) {
         const pa = rng() * Math.PI * 2;
         const pr = rr * (0.8 + rng() * 0.2);
@@ -2202,7 +2215,7 @@ export function makeTree(kind = 'pine', s = 1) {
         addCone(geos, cr * 0.34, hh * 0.55, ox + Math.cos(ca) * rr * 0.78, L.y + hh * 0.12, oz + Math.sin(ca) * rr * 0.78, 80 + li, { sx: 0.95, sz: 0.95, ry: rng() * Math.PI, jit: 0.1, seg: 7 });
       }
       // 外缘松针束：细短锥错落探出，打断锥面连续轮廓
-      const spikeN = li < 3 ? 4 : 3;
+      const spikeN = li < 3 ? 5 : 4;
       for (let p = 0; p < spikeN; p++) {
         const pa = rng() * Math.PI * 2;
         const pr = rr * (0.8 + rng() * 0.2);
@@ -2231,17 +2244,17 @@ export function makeTree(kind = 'pine', s = 1) {
     // 主冠略压扁
     addBall(geos, R, 0, y, 0, sy * 0.9, seed, 0.14);
     // 环绕侧冠簇：方位/半径/高低/压扁错落，去标准球拼接感
-    const sideN = 5;
+    const sideN = 7;
     for (let i = 0; i < sideN; i++) {
       const a = (i / sideN) * Math.PI * 2 + rng() * 0.5;
       const rr = R * (0.55 + rng() * 0.18);
-      const cr = R * (0.6 + rng() * 0.18);
+      const cr = R * (0.58 + rng() * 0.16);
       const cy = y + (rng() - 0.5) * 0.55;
       const csy = 0.82 + rng() * 0.14;
       addBall(geos, cr, Math.cos(a) * rr, cy, Math.sin(a) * rr, csy, seed + 1 + i, 0.15);
     }
     // 外缘破碎小簇：打断球冠外缘的连贯轮廓
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const a = rng() * Math.PI * 2;
       const rr = R * (0.72 + rng() * 0.2);
       addBall(geos, R * (0.3 + rng() * 0.1), Math.cos(a) * rr, y + (rng() - 0.5) * 0.4, Math.sin(a) * rr, 0.85, seed + 6 + i, 0.16);
@@ -2262,6 +2275,16 @@ export function makeTree(kind = 'pine', s = 1) {
       br.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       br.position.set(dir.x * len / 2, y0 + dir.y * len / 2, dir.z * len / 2);
       g.add(br);
+      // 二级细枝：自主枝上段挑出，上扬偏折，承托外缘冠簇，消除“主枝一杆托整冠”的骨架感
+      const a2 = a + 0.55;
+      const up2 = 0.95;
+      const dir2 = new THREE.Vector3(Math.cos(a2) * Math.cos(up2), Math.sin(up2), Math.sin(a2) * Math.cos(up2));
+      const len2 = len * 0.55;
+      const p0 = dir.clone().multiplyScalar(len * 0.72);
+      const br2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.045, len2, 5), M.trunk);
+      br2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir2);
+      br2.position.set(p0.x + dir2.x * len2 / 2, y0 + p0.y + dir2.y * len2 / 2, p0.z + dir2.z * len2 / 2);
+      g.add(br2);
     }
   }
   g.scale.setScalar(s);

@@ -7,7 +7,7 @@
  *  所有部件共享材质、控制 mesh 数量，依赖视锥剔除控制每帧 draw call。
  * ========================================================================== */
 import * as THREE from 'three';
-import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=43'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
+import { M, box, cyl, shadowify, buildNezha } from './buildings.js?v=45'; // #94 与 garden/tour/map 统一 buildings 版本，避免同页按 query 加载两份模块实例
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'; // #119b NPC 远距 LOD 代理合并
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; // #255 灰度 GLB NPC 模板加载
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js'; // #255 多副本克隆（保留骨架蒙皮）
