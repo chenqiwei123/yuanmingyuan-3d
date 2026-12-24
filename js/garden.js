@@ -1314,6 +1314,9 @@ function pickRole(sp) {
       return r < 0.45 ? 'official' : r < 0.8 ? 'attendant' : 'guard';
     case 'temple':
       return r < 0.55 ? 'attendant' : r < 0.8 ? 'guard' : 'guest';
+    case 'western':
+      // #269 西洋楼遗址区：游园者/护卫，不产商贩/孩童/宫女，避免市井叫卖穿帮遗址
+      return r < 0.5 ? 'guest' : r < 0.8 ? 'attendant' : 'guard';
     case 'theatre':
       return r < 0.45 ? 'vendor' : r < 0.8 ? 'guest' : 'attendant';
     case 'village':
@@ -1534,7 +1537,7 @@ SCENES.forEach((s) => {
       wpIndex = best;
     }
     npcs.push({
-      g: person, home, start, role, sceneId: s.id, behavior,
+      g: person, home, start, role, sceneId: s.id, variant: sp.variant, behavior,
       anchor: anchor || { X: start.X, Z: start.Z },
       route, wpIndex,
       target: route.length ? route[wpIndex] : pickOpenSpawn(home, roam),
@@ -1580,6 +1583,8 @@ function separateNpcs() {
 
 /* 商贩吆喝气泡（canvas sprite 池，头顶短暂显示） */
 const BUBBLE_LINES = ['热茶——滚烫的热茶！', '糖葫芦——又甜又酸！', '刚出锅的包子嘞——', '桂花糕——香甜软糯！', '绣花帕子，瞧一瞧！', '卖花嘞——新鲜的花！', '热汤面——', '新鲜果子嘞！'];
+// #269 遗址/庙宇/祖庙/堡垒/书院/山景片区不弹市井小吃叫卖（双保险：角色分配已规避 vendor）
+const NO_BUBBLE_VARIANTS = ['western', 'temple', 'memorial', 'fortress', 'library', 'mountain'];
 const bubblePool = [];
 function getBubble() {
   let b = bubblePool.find((x) => !x.sp.visible);
@@ -1713,7 +1718,7 @@ function updateNpcs(dt) {
           }
         } else { n.pose = 'work'; }
       }
-      if (n.role === 'vendor') {
+      if (n.role === 'vendor' && !NO_BUBBLE_VARIANTS.includes(n.variant)) {
         n.bubbleT -= dt;
         if (n.bubbleT <= 0) {
           showBubble(n, BUBBLE_LINES[Math.floor(Math.random() * BUBBLE_LINES.length)]);
