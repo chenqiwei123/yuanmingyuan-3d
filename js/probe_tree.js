@@ -1,7 +1,7 @@
 // #272 树种程序化几何目检探针：并排摆放各树种，统计三角形数，复核冠形/枝干补强
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makeTree } from './buildings.js?v=45';
+import { makeTree } from './buildings.js?v=46';
 
 const app = document.getElementById('app');
 const info = document.getElementById('info');

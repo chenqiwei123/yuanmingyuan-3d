@@ -2114,14 +2114,14 @@ export function makeTree(kind = 'pine', s = 1) {
     }
   };
   const addBall = (geos, r, x, y, z, sy, seed, jit = 0.13) => {
-    const geo = new THREE.SphereGeometry(r, 13, 9);
+    const geo = new THREE.SphereGeometry(r, 12, 8);
     jitterGeo(geo, jit, seed);
     geo.scale(1, sy, 1);
     geo.translate(x, y, z);
     geos.push(geo);
   };
   const addCone = (geos, r, h, x, y, z, seed, opts = {}) => {
-    const geo = new THREE.ConeGeometry(r, h, opts.seg || 11, 1);
+    const geo = new THREE.ConeGeometry(r, h, opts.seg || 10, 1);
     jitterGeo(geo, opts.jit ?? 0.09, seed);
     if (opts.sx || opts.sz) geo.scale(opts.sx || 1, 1, opts.sz || 1);
     if (opts.ry) geo.rotateY(opts.ry);
@@ -2148,8 +2148,8 @@ export function makeTree(kind = 'pine', s = 1) {
     addBall(dome, 0.85, -0.1, 3.18, 0.6, 0.8, 37, 0.12);
     finish(dome, M.willow);
     const strands = [];
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 30) * Math.PI * 2 + (i % 2) * 0.1;
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + (i % 2) * 0.1;
       const rr = 1.28 + (i % 4) * 0.15;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       const len = 1.0 + ((i * 53) % 10) / 10 * 0.62;
@@ -2244,7 +2244,7 @@ export function makeTree(kind = 'pine', s = 1) {
     // 主冠略压扁
     addBall(geos, R, 0, y, 0, sy * 0.9, seed, 0.14);
     // 环绕侧冠簇：方位/半径/高低/压扁错落，去标准球拼接感
-    const sideN = 7;
+    const sideN = 6;
     for (let i = 0; i < sideN; i++) {
       const a = (i / sideN) * Math.PI * 2 + rng() * 0.5;
       const rr = R * (0.55 + rng() * 0.18);
@@ -2254,7 +2254,7 @@ export function makeTree(kind = 'pine', s = 1) {
       addBall(geos, cr, Math.cos(a) * rr, cy, Math.sin(a) * rr, csy, seed + 1 + i, 0.15);
     }
     // 外缘破碎小簇：打断球冠外缘的连贯轮廓
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const a = rng() * Math.PI * 2;
       const rr = R * (0.72 + rng() * 0.2);
       addBall(geos, R * (0.3 + rng() * 0.1), Math.cos(a) * rr, y + (rng() - 0.5) * 0.4, Math.sin(a) * rr, 0.85, seed + 6 + i, 0.16);
