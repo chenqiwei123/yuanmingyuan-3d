@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>样板目检 265</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#eef2f5;font-family:system-ui,"Microsoft YaHei",sans-serif}
+  #app{position:fixed;inset:0}
+  #info{position:fixed;left:12px;top:12px;max-width:420px;background:rgba(255,255,255,.94);border:1px solid #cdd8e2;border-radius:10px;padding:10px 12px;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#1c2b3a;z-index:5;white-space:pre-wrap}
+  #views{position:fixed;left:12px;bottom:12px;z-index:5;display:flex;gap:8px}
+  #views button{padding:8px 14px;border:0;border-radius:8px;background:#2f6f9f;color:#fff;font-weight:600;cursor:pointer}
+  #views button:hover{background:#255a82}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./js/vendor/three/build/three.module.js",
+    "three/addons/": "./js/vendor/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="info">加载中…</div>
+<div id="views">
+  <button data-v="persp">透视</button>
+  <button data-v="front">正面 +Z</button>
+  <button data-v="side">侧面 +X</button>
+  <button data-v="top">俯视</button>
+</div>
+<script type="module" src="./js/probe265.js"></script>
+</body>
+</html>
