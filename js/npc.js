@@ -85,16 +85,19 @@ const PANTS = {
 };
 
 /* ============================================================================
- * #255 NPC GLB 并行灰度层（?npcglb=1 启用，默认关闭、程序化路径完全不变）
+ * #267 NPC GLB 层已转正（默认启用；?npcglb=0 显式退回程序化代理）
  *  - 模板：七类 Blender 导出 GLB（assets/models/poc/npc_<role>.glb），模块级预加载缓存；
  *  - 副本：SkeletonUtils.clone 保留骨架蒙皮，每副本独立 AnimationMixer；
  *  - 动画：pose→clip 映射（walk/run→Walk，其余→Idle），mixer 自管 update，不依赖 garden 全局列表；
  *  - 远距仍复用 buildNpcProxy 顶点色代理；child 0.72、其余 0.95 缩放对齐程序化基线。
  *  - 模板未就绪期间 makeGlbPerson 返回 null，回退程序化占位。
  * ========================================================================== */
-const GLB_MODE = /^(1|true|on)$/i.test(new URLSearchParams(location.search).get('npcglb') || '0');
-// #265 v2：复用主角 StylizedChar 骨架/蒙皮/13 clip 的换色变体（?npcv2=1 启用，仅在 GLB_MODE 下生效）
-const GLB_V2 = /^(1|true|on)$/i.test(new URLSearchParams(location.search).get('npcv2') || '0');
+const _npcQ = (k) => new URLSearchParams(location.search).get(k);
+// #267 转正：GLB 层默认启用；?npcglb=0/false/off 显式退回程序化低模代理。
+const GLB_MODE = !/^(0|false|off)$/i.test(_npcQ('npcglb') || '1');
+// #265 v2：复用主角 StylizedChar 骨架/蒙皮/13 clip 的换色变体；#267 起默认启用，
+// ?npcv2=0/false/off 显式退回旧 v1 GLB（19 骨低模）。
+const GLB_V2 = !/^(0|false|off)$/i.test(_npcQ('npcv2') || '1');
 const GLB_ROLES = ['official', 'attendant', 'lady', 'guest', 'vendor', 'guard', 'child'];
 const glbCache = {};
 let glbLoading = null;
@@ -128,7 +131,7 @@ function loadNpcGlbTemplates() {
   if (glbLoading) return glbLoading;
   const loader = new GLTFLoader();
   glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
-    const glbName = GLB_V2 ? `npc_${role}_v2.glb?v=265` : `npc_${role}.glb?v=258`;
+    const glbName = GLB_V2 ? `npc_${role}_v2.glb?v=267` : `npc_${role}.glb?v=258`;
     loader.load(`assets/models/poc/${glbName}`, (gltf) => {
       _normalizeObj(gltf.scene, 1.7);
       glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
