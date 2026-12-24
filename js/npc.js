@@ -93,18 +93,33 @@ const PANTS = {
  *  - 模板未就绪期间 makeGlbPerson 返回 null，回退程序化占位。
  * ========================================================================== */
 const GLB_MODE = /^(1|true|on)$/i.test(new URLSearchParams(location.search).get('npcglb') || '0');
+// #265 v2：复用主角 StylizedChar 骨架/蒙皮/13 clip 的换色变体（?npcv2=1 启用，仅在 GLB_MODE 下生效）
+const GLB_V2 = /^(1|true|on)$/i.test(new URLSearchParams(location.search).get('npcv2') || '0');
 const GLB_ROLES = ['official', 'attendant', 'lady', 'guest', 'vendor', 'guard', 'child'];
 const glbCache = {};
 let glbLoading = null;
 
+// #265 骨骼感知包围盒：母本系变体 rest 几何顶点有飞散离群，几何盒会撑大尺度导致归一化失真；
+// 优先用骨骼世界位置定盒，无骨骼（纯几何）退回几何盒。
+function _boneBox(r) {
+  const box = new THREE.Box3();
+  let n = 0;
+  r.traverse((o) => { if (o.isBone) { box.expandByPoint(o.getWorldPosition(new THREE.Vector3())); n++; } });
+  if (n === 0 || box.isEmpty()) {
+    const g = new THREE.Box3().setFromObject(r);
+    return g;
+  }
+  return box;
+}
+
 function _normalizeObj(r, h = 1.7) {
   r.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(r);
+  const box = _boneBox(r);
   const size = box.getSize(new THREE.Vector3());
-  const s = h / size.y;
+  const s = h / (size.y || 1);
   r.scale.setScalar(s);
   r.updateMatrixWorld(true);
-  const b2 = new THREE.Box3().setFromObject(r);
+  const b2 = _boneBox(r);
   const c = b2.getCenter(new THREE.Vector3());
   r.position.x -= c.x; r.position.z -= c.z; r.position.y -= b2.min.y;
 }
@@ -113,7 +128,8 @@ function loadNpcGlbTemplates() {
   if (glbLoading) return glbLoading;
   const loader = new GLTFLoader();
   glbLoading = Promise.all(GLB_ROLES.map((role) => new Promise((res) => {
-    loader.load(`assets/models/poc/npc_${role}.glb?v=258`, (gltf) => {
+    const glbName = GLB_V2 ? `npc_${role}_v2.glb?v=265` : `npc_${role}.glb?v=258`;
+    loader.load(`assets/models/poc/${glbName}`, (gltf) => {
       _normalizeObj(gltf.scene, 1.7);
       glbCache[role] = { scene: gltf.scene, clips: gltf.animations || [] };
       res();
@@ -143,6 +159,9 @@ function makeGlbPerson(role) {
   const mixer = new THREE.AnimationMixer(root);
   const clips = {};
   tpl.clips.forEach((c) => { clips[(c.name || '').toLowerCase()] = c; });
+  // #265 v2 主角体系 clip 名归一到通道键：walk_cycle→walk、run_cycle→run、iddle→idle、chating/wave 兜底 idle
+  const ALIAS = { walk_cycle: 'walk', run_cycle: 'run', iddle: 'idle', chating_01: 'idle', wave: 'idle' };
+  Object.keys(ALIAS).forEach((k) => { if (clips[k] && !clips[ALIAS[k]]) clips[ALIAS[k]] = clips[k]; });
   const g = new THREE.Group();
   const lod = new THREE.LOD();
   lod.addLevel(root, 0);

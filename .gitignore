@@ -35,6 +35,14 @@ assets/models/poc/*
 !assets/models/poc/npc_vendor.glb
 !assets/models/poc/npc_guard.glb
 !assets/models/poc/npc_child.glb
+# #265 v2 母本换色变体（灰度 ?npcglb=1&npcv2=1）
+!assets/models/poc/npc_official_v2.glb
+!assets/models/poc/npc_attendant_v2.glb
+!assets/models/poc/npc_lady_v2.glb
+!assets/models/poc/npc_guest_v2.glb
+!assets/models/poc/npc_vendor_v2.glb
+!assets/models/poc/npc_guard_v2.glb
+!assets/models/poc/npc_child_v2.glb
 
 # 未被源码引用的 vendor 几何残留，禁入库
 js/vendor/three/examples/jsm/geometries/
