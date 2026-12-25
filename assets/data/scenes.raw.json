@@ -942,6 +942,193 @@
       "y": 600,
       "ref": "样式雷图档 / 遗址",
       "status": "open"
+    },
+    {
+      "id": "zhuanxiangfan",
+      "name": "转湘帆",
+      "en": "Zhuan Xiang Fan",
+      "garden": "长春园",
+      "category": "园林",
+      "x": 896,
+      "y": 219,
+      "ref": "样式雷图档 / 遗址",
+      "status": "open"
+    },
+    {
+      "id": "songfengluyue",
+      "name": "松风萝月",
+      "en": "Songfeng Luyue",
+      "garden": "绮春园",
+      "category": "湖景",
+      "x": 756,
+      "y": 431,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "chunzezhai",
+      "name": "春泽斋",
+      "en": "Chunze Lodge",
+      "garden": "绮春园",
+      "category": "书斋",
+      "x": 715,
+      "y": 443,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "shengdongshi",
+      "name": "生冬室",
+      "en": "Shengdong Hall",
+      "garden": "绮春园",
+      "category": "堂",
+      "x": 701,
+      "y": 474,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "zhuangyanfajie",
+      "name": "庄严法界",
+      "en": "Zhuangyan Fajie",
+      "garden": "绮春园",
+      "category": "寺院",
+      "x": 696,
+      "y": 508,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "pingxiangxie",
+      "name": "蘋香榭",
+      "en": "Pingxiang Pavilion",
+      "garden": "绮春园",
+      "category": "桥亭",
+      "x": 717,
+      "y": 542,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "diyuan",
+      "name": "滴远",
+      "en": "Diyuan",
+      "garden": "绮春园",
+      "category": "桥亭",
+      "x": 739,
+      "y": 566,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "tianxinshuimian",
+      "name": "天心水面",
+      "en": "Tianxin Shuimian",
+      "garden": "绮春园",
+      "category": "堂",
+      "x": 767,
+      "y": 588,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "jianbiting",
+      "name": "鉴碧亭",
+      "en": "Jianbi Pavilion",
+      "garden": "绮春园",
+      "category": "桥亭",
+      "x": 803,
+      "y": 590,
+      "ref": "官网导览图定名定位 / 遗址",
+      "status": "open"
+    },
+    {
+      "id": "xianrenchenglu",
+      "name": "仙人承露台",
+      "en": "Xianren Chenglu",
+      "garden": "绮春园",
+      "category": "楼阁",
+      "x": 849,
+      "y": 431,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "haoranting",
+      "name": "浩然亭",
+      "en": "Haoran Pavilion",
+      "garden": "长春园",
+      "category": "桥亭",
+      "x": 821,
+      "y": 415,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "danhuaitang",
+      "name": "澹怀堂",
+      "en": "Danhuai Hall",
+      "garden": "长春园",
+      "category": "正殿",
+      "x": 856,
+      "y": 340,
+      "ref": "官网《圆明园百景史事分景汇编》/ 维基百科长春园布局 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "ruyuan",
+      "name": "如园",
+      "en": "Ruyuan Garden",
+      "garden": "长春园",
+      "category": "园林",
+      "x": 899,
+      "y": 358,
+      "ref": "国家文物局如园遗址考古发掘 / 官网《圆明园百景史事分景汇编》",
+      "status": "open"
+    },
+    {
+      "id": "jianyuan",
+      "name": "鉴园",
+      "en": "Jianyuan Garden",
+      "garden": "长春园",
+      "category": "园林",
+      "x": 903,
+      "y": 322,
+      "ref": "官网《圆明园百景史事分景汇编》/ 维基百科长春园布局",
+      "status": "open"
+    },
+    {
+      "id": "yingqingzhai",
+      "name": "映清斋",
+      "en": "Yingqing Lodge",
+      "garden": "长春园",
+      "category": "园林",
+      "x": 856,
+      "y": 279,
+      "ref": "官网导览图定名定位 / 维基百科长春园布局 / 样式雷图档",
+      "status": "open"
+    },
+    {
+      "id": "siyongzhai",
+      "name": "思永斋",
+      "en": "Siyong Lodge",
+      "garden": "长春园",
+      "category": "园林",
+      "x": 721,
+      "y": 315,
+      "ref": "官网《圆明园百景史事分景汇编》/ 维基百科长春园布局",
+      "status": "open"
+    },
+    {
+      "id": "hanyuelou",
+      "name": "涵月楼",
+      "en": "Hanyue Tower",
+      "garden": "长春园",
+      "category": "楼阁",
+      "x": 680,
+      "y": 333,
+      "ref": "官网导览图定名定位 / 样式雷图档",
+      "status": "open"
     }
   ]
 }
